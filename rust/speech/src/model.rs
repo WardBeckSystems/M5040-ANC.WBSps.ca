@@ -3,10 +3,10 @@
 //!
 //! - Downloaded the first time that a captioner needs it, then kept beside the Tap's log
 //!   (models/whisper-<name>). Nothing is sent: it is a plain file download with `curl` (part of Linux, macOS and
-//!   Windows 10). Why not a Rust client: the Tap has no TLS of its own.
+//!   Windows 10). Why not a Rust client: the Tap has no TLS (Transport Layer Security) of its own.
 //! - The weights are checked against their SHA-256 before they are used.
 //!
-//! Used by: each recognizer (the load) and its API (the list of the models).
+//! Used by: each recognizer (the load) and its API (Application Programming Interface: the list of the models).
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -33,8 +33,8 @@ pub const MODELS: [Model; 6] = [
 
 impl Model {
     /// Gives the model for a size and a language. Why: the English models hear English better than the others.
-    pub fn of(size: &str, lang: &str) -> &'static Model {
-        MODELS.iter().find(|m| m.size == size && m.english == (lang == "en")).unwrap_or(&MODELS[2])
+    pub fn of(size: &str, language: &str) -> &'static Model {
+        MODELS.iter().find(|model| model.size == size && model.english == (language == "en")).unwrap_or(&MODELS[2])
     }
     /// Gives its name at Hugging Face: "base.en", "base".
     pub fn name(&self) -> String {
@@ -46,15 +46,15 @@ impl Model {
     }
     /// Tells if the whole model is on the disk. Why: the weights get their name only after the check.
     pub fn here(&self) -> bool {
-        let d = self.dir();
-        ["config.json", "tokenizer.json"].iter().all(|f| d.join(f).is_file()) && std::fs::metadata(d.join("model.safetensors")).is_ok_and(|m| m.len() == self.bytes)
+        let folder = self.dir();
+        ["config.json", "tokenizer.json"].iter().all(|file_name| folder.join(file_name).is_file()) && std::fs::metadata(folder.join("model.safetensors")).is_ok_and(|metadata| metadata.len() == self.bytes)
     }
     /// Downloads what is missing. `go` is asked while it runs: false stops it. Tells `progress` how much there is, 0 to 1.
     /// One download at a time: each recognizer is its own process, and two would write into one file.
     pub fn fetch(&self, go: &dyn Fn() -> bool, progress: &dyn Fn(f64)) -> Result<(), String> {
-        let dir = self.dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let gate = std::fs::File::create(dir.join("download.lock")).map_err(|e| e.to_string())?;
+        let folder = self.dir();
+        std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+        let gate = std::fs::File::create(folder.join("download.lock")).map_err(|error| error.to_string())?;
         while gate.try_lock().is_err() {
             if !go() {
                 return Err(String::new());
@@ -65,57 +65,57 @@ impl Model {
             return Ok(()); // Another recognizer fetched it while this one waited.
         }
         wbs_log::info("speech", &format!("downloading whisper-{} ({} MB) from huggingface.co", self.name(), self.bytes / 1_000_000));
-        for f in ["config.json", "tokenizer.json", "model.safetensors"] {
-            let to = dir.join(f);
-            let part = dir.join(format!("{f}.part"));
-            if f != "model.safetensors" && to.is_file() {
+        for file_name in ["config.json", "tokenizer.json", "model.safetensors"] {
+            let to = folder.join(file_name);
+            let part = folder.join(format!("{file_name}.part"));
+            if file_name != "model.safetensors" && to.is_file() {
                 continue;
             }
-            let url = format!("https://huggingface.co/openai/whisper-{}/resolve/main/{f}", self.name());
-            let mut c = Command::new("curl").args(["-fsSL", "--retry", "3", "-C", "-", "-o"]).arg(&part).arg(&url)
-                .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("curl: {e}"))?;
+            let url = format!("https://huggingface.co/openai/whisper-{}/resolve/main/{file_name}", self.name());
+            let mut curl = Command::new("curl").args(["-fsSL", "--retry", "3", "-C", "-", "-o"]).arg(&part).arg(&url)
+                .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|error| format!("curl: {error}"))?;
             let ok = loop {
-                match c.try_wait() {
-                    Ok(Some(s)) => break s.success(),
+                match curl.try_wait() {
+                    Ok(Some(status)) => break status.success(),
                     Ok(None) if !go() => {
-                        let _ = c.kill();
-                        let _ = c.wait();
+                        let _ = curl.kill();
+                        let _ = curl.wait();
                         return Err(String::new()); // Switched off: the part stays, and the next time goes on from it.
                     }
                     _ => {}
                 }
-                if f == "model.safetensors" {
-                    let n = std::fs::metadata(&part).map_or(0, |m| m.len());
-                    progress(n as f64 / self.bytes as f64);
+                if file_name == "model.safetensors" {
+                    let bytes_so_far = std::fs::metadata(&part).map_or(0, |metadata| metadata.len());
+                    progress(bytes_so_far as f64 / self.bytes as f64);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(300));
             };
             // A part that was whole already: curl asks for what comes after the end and fails.
-            let whole = f == "model.safetensors" && std::fs::metadata(&part).is_ok_and(|m| m.len() == self.bytes);
+            let whole = file_name == "model.safetensors" && std::fs::metadata(&part).is_ok_and(|metadata| metadata.len() == self.bytes);
             if !ok && !whole {
                 return Err(format!("the download of whisper-{} failed: is this machine online?", self.name()));
             }
-            if f == "model.safetensors" && sha(&part).map_err(|e| e.to_string())? != self.sha {
+            if file_name == "model.safetensors" && sha(&part).map_err(|error| error.to_string())? != self.sha {
                 let _ = std::fs::remove_file(&part);
                 return Err(format!("whisper-{}: the download is damaged (SHA-256), it was removed", self.name()));
             }
-            std::fs::rename(&part, &to).map_err(|e| e.to_string())?;
+            std::fs::rename(&part, &to).map_err(|error| error.to_string())?;
         }
         Ok(())
     }
 }
 
-/// Gives the SHA-256 of a file in hex.
-fn sha(p: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(p)?;
-    let mut h = Sha256::new();
-    let mut b = vec![0u8; 1 << 20];
+/// Gives the SHA-256 of a file in hexadecimal.
+fn sha(path: &Path) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
     loop {
-        let n = f.read(&mut b)?;
-        if n == 0 {
+        let bytes_read = file.read(&mut buffer)?;
+        if bytes_read == 0 {
             break;
         }
-        h.update(&b[..n]);
+        hasher.update(&buffer[..bytes_read]);
     }
-    Ok(h.finalize().iter().map(|x| format!("{x:02x}")).collect())
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }

@@ -11,9 +11,9 @@ use candle_transformers::models::whisper::Config;
 
 /// One attention: to the words so far, or to the sound.
 struct Attention {
-    q: Linear,
-    k: Linear,
-    v: Linear,
+    query: Linear,
+    key: Linear,
+    value: Linear,
     out: Linear,
     heads: usize,
     /// The keys (already turned and scaled) and values that it keeps.
@@ -21,39 +21,39 @@ struct Attention {
 }
 
 impl Attention {
-    fn load(n: usize, heads: usize, vb: VarBuilder) -> Result<Attention> {
-        Ok(Attention { q: linear(n, n, vb.pp("q_proj"))?, k: linear_no_bias(n, n, vb.pp("k_proj"))?, v: linear(n, n, vb.pp("v_proj"))?, out: linear(n, n, vb.pp("out_proj"))?, heads, kept: None })
+    fn load(width: usize, heads: usize, weights: VarBuilder) -> Result<Attention> {
+        Ok(Attention { query: linear(width, width, weights.pp("q_proj"))?, key: linear_no_bias(width, width, weights.pp("k_proj"))?, value: linear(width, width, weights.pp("v_proj"))?, out: linear(width, width, weights.pp("out_proj"))?, heads, kept: None })
     }
     /// Splits a tensor into its heads: (1, heads, words, width).
-    fn split(&self, x: &Tensor) -> Result<Tensor> {
-        let (b, t, n) = x.dims3()?;
-        x.reshape((b, t, self.heads, n / self.heads))?.transpose(1, 2)?.contiguous()
+    fn split(&self, input: &Tensor) -> Result<Tensor> {
+        let (batch, word_count, width) = input.dims3()?;
+        input.reshape((batch, word_count, self.heads, width / self.heads))?.transpose(1, 2)?.contiguous()
     }
-    /// Gives the keys and values of `x`.
-    fn pair(&self, x: &Tensor) -> Result<(Tensor, Tensor)> {
-        Ok((self.split(&self.k.forward(x)?)?.transpose(2, 3)?.contiguous()?, self.split(&self.v.forward(x)?)?))
+    /// Gives the keys and values of `input`.
+    fn pair(&self, input: &Tensor) -> Result<(Tensor, Tensor)> {
+        Ok((self.split(&self.key.forward(input)?)?.transpose(2, 3)?.contiguous()?, self.split(&self.value.forward(input)?)?))
     }
-    /// Looks from `x` at what is kept. `mask` hides the words that come later.
-    fn look(&self, x: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
-        let (k, v) = self.kept.as_ref().ok_or_else(|| candle_core::Error::Msg("nothing kept".into()))?;
-        let q = self.split(&self.q.forward(x)?)?;
-        let mut w = (q.matmul(k)? / ((x.dim(D::Minus1)? / self.heads) as f64).sqrt())?;
-        if let Some(m) = mask {
-            w = w.broadcast_add(m)?;
+    /// Looks from `input` at what is kept. `mask` hides the words that come later.
+    fn look(&self, input: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
+        let (keys, values) = self.kept.as_ref().ok_or_else(|| candle_core::Error::Msg("nothing kept".into()))?;
+        let queries = self.split(&self.query.forward(input)?)?;
+        let mut scores = (queries.matmul(keys)? / ((input.dim(D::Minus1)? / self.heads) as f64).sqrt())?;
+        if let Some(hidden) = mask {
+            scores = scores.broadcast_add(hidden)?;
         }
-        self.out.forward(&softmax_last_dim(&w)?.matmul(v)?.transpose(1, 2)?.flatten_from(2)?)
+        self.out.forward(&softmax_last_dim(&scores)?.matmul(values)?.transpose(1, 2)?.flatten_from(2)?)
     }
 }
 
 /// One layer: the words, the sound, then the two linears.
 struct Layer {
     words: Attention,
-    words_ln: LayerNorm,
+    words_normaliser: LayerNorm,
     sound: Attention,
-    sound_ln: LayerNorm,
+    sound_normaliser: LayerNorm,
     up: Linear,
     down: Linear,
-    ln: LayerNorm,
+    output_normaliser: LayerNorm,
 }
 
 /// The decoder of one model.
@@ -61,7 +61,7 @@ pub struct Decoder {
     words: Embedding,
     places: Tensor,
     layers: Vec<Layer>,
-    ln: LayerNorm,
+    final_normaliser: LayerNorm,
     /// The word table, turned: it changes the last layer into the chance of each word.
     table: Tensor,
     /// The count of words that the layers have kept.
@@ -70,60 +70,60 @@ pub struct Decoder {
 
 impl Decoder {
     /// Loads the decoder from the model's `model.decoder`.
-    pub fn load(vb: VarBuilder, cfg: &Config) -> Result<Decoder> {
-        let (n, heads) = (cfg.d_model, cfg.decoder_attention_heads);
-        let words = embedding(cfg.vocab_size, n, vb.pp("embed_tokens"))?;
-        let layers = (0..cfg.decoder_layers).map(|i| {
-            let v = vb.pp(format!("layers.{i}"));
+    pub fn load(weights: VarBuilder, configuration: &Config) -> Result<Decoder> {
+        let (width, heads) = (configuration.d_model, configuration.decoder_attention_heads);
+        let words = embedding(configuration.vocab_size, width, weights.pp("embed_tokens"))?;
+        let layers = (0..configuration.decoder_layers).map(|layer_index| {
+            let layer_weights = weights.pp(format!("layers.{layer_index}"));
             Ok(Layer {
-                words: Attention::load(n, heads, v.pp("self_attn"))?,
-                words_ln: layer_norm(n, 1e-5, v.pp("self_attn_layer_norm"))?,
-                sound: Attention::load(n, heads, v.pp("encoder_attn"))?,
-                sound_ln: layer_norm(n, 1e-5, v.pp("encoder_attn_layer_norm"))?,
-                up: linear(n, 4 * n, v.pp("fc1"))?,
-                down: linear(4 * n, n, v.pp("fc2"))?,
-                ln: layer_norm(n, 1e-5, v.pp("final_layer_norm"))?,
+                words: Attention::load(width, heads, layer_weights.pp("self_attn"))?,
+                words_normaliser: layer_norm(width, 1e-5, layer_weights.pp("self_attn_layer_norm"))?,
+                sound: Attention::load(width, heads, layer_weights.pp("encoder_attn"))?,
+                sound_normaliser: layer_norm(width, 1e-5, layer_weights.pp("encoder_attn_layer_norm"))?,
+                up: linear(width, 4 * width, layer_weights.pp("fc1"))?,
+                down: linear(4 * width, width, layer_weights.pp("fc2"))?,
+                output_normaliser: layer_norm(width, 1e-5, layer_weights.pp("final_layer_norm"))?,
             })
         }).collect::<Result<Vec<_>>>()?;
         let table = words.embeddings().t()?.contiguous()?;
-        Ok(Decoder { places: vb.get((cfg.max_target_positions, n), "embed_positions.weight")?, ln: layer_norm(n, 1e-5, vb.pp("layer_norm"))?, words, layers, table, at: 0 })
+        Ok(Decoder { places: weights.get((configuration.max_target_positions, width), "embed_positions.weight")?, final_normaliser: layer_norm(width, 1e-5, weights.pp("layer_norm"))?, words, layers, table, at: 0 })
     }
 
     /// Begins a phrase: forgets the words and takes the sound (the encoder's output).
     pub fn begin(&mut self, sound: &Tensor) -> Result<()> {
         self.at = 0;
-        for l in &mut self.layers {
-            l.words.kept = None;
-            l.sound.kept = Some(l.sound.pair(sound)?);
+        for layer in &mut self.layers {
+            layer.words.kept = None;
+            layer.sound.kept = Some(layer.sound.pair(sound)?);
         }
         Ok(())
     }
 
     /// Takes the next words. Gives, for each one, the score of each word that can come after it: (words, vocabulary).
     pub fn step(&mut self, new: &[u32]) -> Result<Tensor> {
-        let n = new.len();
-        let x = Tensor::new(new, &Device::Cpu)?.unsqueeze(0)?;
-        let mut x = self.words.forward(&x)?.broadcast_add(&self.places.narrow(0, self.at, n)?)?;
+        let new_count = new.len();
+        let word_ids = Tensor::new(new, &Device::Cpu)?.unsqueeze(0)?;
+        let mut state = self.words.forward(&word_ids)?.broadcast_add(&self.places.narrow(0, self.at, new_count)?)?;
         // More than one word (the start only): each one sees itself and those before it.
-        let mask = if n > 1 {
-            let all = self.at + n;
-            let m: Vec<f32> = (0..n).flat_map(|i| (0..all).map(move |j| if j > all - n + i { f32::NEG_INFINITY } else { 0.0 })).collect();
-            Some(Tensor::from_vec(m, (n, all), &Device::Cpu)?)
+        let mask = if new_count > 1 {
+            let all = self.at + new_count;
+            let mask_values: Vec<f32> = (0..new_count).flat_map(|word_index| (0..all).map(move |position_index| if position_index > all - new_count + word_index { f32::NEG_INFINITY } else { 0.0 })).collect();
+            Some(Tensor::from_vec(mask_values, (new_count, all), &Device::Cpu)?)
         } else {
             None
         };
-        for l in &mut self.layers {
-            let h = l.words_ln.forward(&x)?;
-            let (k, v) = l.words.pair(&h)?;
-            l.words.kept = Some(match l.words.kept.take() {
-                Some((k0, v0)) => (Tensor::cat(&[&k0, &k], 3)?, Tensor::cat(&[&v0, &v], 2)?),
-                None => (k, v),
+        for layer in &mut self.layers {
+            let normalized = layer.words_normaliser.forward(&state)?;
+            let (keys, values) = layer.words.pair(&normalized)?;
+            layer.words.kept = Some(match layer.words.kept.take() {
+                Some((kept_keys, kept_values)) => (Tensor::cat(&[&kept_keys, &keys], 3)?, Tensor::cat(&[&kept_values, &values], 2)?),
+                None => (keys, values),
             });
-            x = (&x + l.words.look(&h, mask.as_ref())?)?;
-            x = (&x + l.sound.look(&l.sound_ln.forward(&x)?, None)?)?;
-            x = (&x + l.down.forward(&l.up.forward(&l.ln.forward(&x)?)?.gelu()?)?)?;
+            state = (&state + layer.words.look(&normalized, mask.as_ref())?)?;
+            state = (&state + layer.sound.look(&layer.sound_normaliser.forward(&state)?, None)?)?;
+            state = (&state + layer.down.forward(&layer.up.forward(&layer.output_normaliser.forward(&state)?)?.gelu()?)?)?;
         }
-        self.at += n;
-        self.ln.forward(&x)?.squeeze(0)?.matmul(&self.table)
+        self.at += new_count;
+        self.final_normaliser.forward(&state)?.squeeze(0)?.matmul(&self.table)
     }
 }

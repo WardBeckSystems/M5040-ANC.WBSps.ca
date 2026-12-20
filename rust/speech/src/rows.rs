@@ -35,13 +35,13 @@ pub fn rows_of(text: &str) -> Vec<String> {
 /// Why: each row stands at its own time.
 pub fn timed(at: f64, end: f64, text: &str) -> Vec<(f64, f64, String)> {
     let cut = rows_of(text);
-    let total: usize = cut.iter().map(|r| r.chars().count() + 1).sum::<usize>().max(1);
+    let total: usize = cut.iter().map(|row| row.chars().count() + 1).sum::<usize>().max(1);
     let mut done = 0;
     cut.into_iter().map(|text| {
-        let t = |n: usize| at + (end - at) * n as f64 / total as f64;
+        let time_at = |letters: usize| at + (end - at) * letters as f64 / total as f64;
         let from = done;
         done += text.chars().count() + 1;
-        (t(from), t(done), text)
+        (time_at(from), time_at(done), text)
     }).collect()
 }
 
@@ -53,8 +53,8 @@ mod tests {
     fn rows_are_cut_between_words_and_follow_in_time() {
         assert_eq!(rows_of(""), Vec::<String>::new());
         assert_eq!(rows_of(&"x".repeat(40)), ["x".repeat(32), "x".repeat(8)]);
-        let r = timed(100.0, 110.0, "the quick brown fox jumps over the lazy dog and then it goes on for a third row");
-        assert!(r.len() == 3 && r.iter().all(|r| r.2.chars().count() <= ROW));
-        assert!(r[0].0 == 100.0 && r.windows(2).all(|w| w[0].1 == w[1].0) && (r[2].1 - 110.0).abs() < 1e-6);
+        let rows = timed(100.0, 110.0, "the quick brown fox jumps over the lazy dog and then it goes on for a third row");
+        assert!(rows.len() == 3 && rows.iter().all(|row| row.2.chars().count() <= ROW));
+        assert!(rows[0].0 == 100.0 && rows.windows(2).all(|pair| pair[0].1 == pair[1].0) && (rows[2].1 - 110.0).abs() < 1e-6);
     }
 }

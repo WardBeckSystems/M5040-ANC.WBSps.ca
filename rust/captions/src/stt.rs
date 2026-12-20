@@ -11,7 +11,7 @@ use std::time::Duration;
 use wbs_rackio::lock;
 use wbs_speech::cut::RATE;
 use wbs_speech::model::Model;
-use wbs_speech::whisper::{pool, Ear, CATCH_S, THREADS};
+use wbs_speech::whisper::{pool, Ear, CATCH_SECONDS, THREADS};
 
 /// The loop: loads the model when the captioner is on, takes each phrase, and hands the rows to the sender.
 pub(crate) fn run(rx: Receiver<Job>) {
@@ -76,7 +76,7 @@ pub(crate) fn run(rx: Receiver<Job>) {
         let p = match next {
             Ok(Job { gen: g, mut p }) if g == gen => {
                 // What waits already goes with it. Why: a look at 20 s costs little more than a look at 3 s.
-                while p.pcm.len() < RATE * CATCH_S {
+                while p.pcm.len() < RATE * CATCH_SECONDS {
                     match rx.try_recv() {
                         Ok(n) if n.gen == gen => p.join(n.p),
                         Ok(n) => {

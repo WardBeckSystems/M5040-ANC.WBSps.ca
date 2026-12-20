@@ -7,7 +7,7 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use wbs_speech::{LANGS, SIZES};
+use wbs_speech::{LANGUAGES, SIZES};
 
 /// The POST /api/captions body.
 #[derive(Serialize, JsonSchema, Debug, PartialEq, Clone, Default)]
@@ -40,5 +40,5 @@ pub fn parse(d: &Map<String, Value>) -> Result<CaptionsPost, String> {
         Some(s) if !of.contains(&s.as_str()) => Err(format!("{k} must be one of {}", of.join(", "))),
         s => Ok(s),
     };
-    Ok(CaptionsPost { enable: flag("enable")?, send: flag("send")?, src: text("src")?, size: one("size", &SIZES)?, lang: one("lang", &LANGS)?, clear: flag("clear")? })
+    Ok(CaptionsPost { enable: flag("enable")?, send: flag("send")?, src: text("src")?, size: one("size", &SIZES)?, lang: one("lang", &LANGUAGES)?, clear: flag("clear")? })
 }
