@@ -66,7 +66,7 @@ use wbs_plugin::services;
 use crate::st2110_40::{self, AncPacket, CHAT_SDID, TEXT_DID};
 use wbs_anc_wire::destination::{encode_marked, mark, Mark};
 use wbs_anc_wire::{chat_packets, cut, decode, encode, grain_of, grain_packets, TimedRecord, MAXIMUM_NAME_BYTES};
-use crate::{lock, rx, DEFAULT_PORT, FPS, PT, TC_NAME};
+use crate::{lock, receiver, DEFAULT_PORT, FPS, PT, TC_NAME};
 
 /// The Discovery owner name of the room's announcement. Why: Discovery replaces the announcements of one owner as a set.
 const OWNER: &str = "anc-chat";
@@ -514,9 +514,9 @@ fn seat_set(s: &mut Seat, target: Target, sources: &[Value]) -> Result<(), Strin
             s.port = p;
         }
         Target::Key(src) => {
-            let found = rx::anc_sources().into_iter().find(|x| x["key"].as_str() == Some(&src) || x["name"].as_str() == Some(&src));
+            let found = receiver::anc_sources().into_iter().find(|x| x["key"].as_str() == Some(&src) || x["name"].as_str() == Some(&src));
             let found = found.ok_or_else(|| format!("no ST 2110-40 stream {src} heard"))?;
-            let (g, p) = rx::sdp_dest(found["sdp"].as_str().unwrap_or_default()).ok_or("its SDP has no group and port")?;
+            let (g, p) = receiver::sdp_destination(found["sdp"].as_str().unwrap_or_default()).ok_or("its SDP has no group and port")?;
             s.src = found["key"].as_str().unwrap_or(&src).to_string();
             s.src_name = found["name"].as_str().unwrap_or(&src).to_string();
             s.group = g.to_string();
@@ -683,11 +683,11 @@ pub(crate) fn mxl_sources() -> Vec<Value> {
     lock(room()).mxl_sources.clone()
 }
 
-/// Opens a seat's socket (rx::in_socket: joined on each interface) and makes it non-blocking.
+/// Opens a seat's socket (receiver::in_socket: joined on each interface) and makes it non-blocking.
 ///
 /// Why: one thread reads the five seats in turn.
 pub(crate) fn seat_socket(group: Ipv4Addr, port: u16) -> std::io::Result<UdpSocket> {
-    let s = rx::in_socket(group, port)?;
+    let s = receiver::in_socket(group, port)?;
     s.set_nonblocking(true)?;
     Ok(s)
 }
@@ -1337,7 +1337,7 @@ mod tests {
     fn a_line_sent_on_loopback_is_heard_on_a_seat() {
         // The same RTP packet as chat_loop sends, to 127.0.0.1 (as in WBS_DRY_RUN), on a port of this test only.
         let port = 40_000 + (std::process::id() % 20_000) as u16;
-        let rx_sock = rx::in_socket(Ipv4Addr::LOCALHOST, port).unwrap();
+        let rx_sock = receiver::in_socket(Ipv4Addr::LOCALHOST, port).unwrap();
         let mut r = Room::new("ME".into());
         r.say("TAKE TWO");
         let mut p = st2110_40::rtp_header(true, PT, 1, 0, 1).to_vec();

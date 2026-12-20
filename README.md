@@ -701,8 +701,8 @@ The packets were written from RFC 8331, ST 12-2 and CEA-708 only. The
 | File | Job |
 |---|---|
 | `rust/src/lib.rs` | The shared constants, `GET`/`POST /api/anc`, the devices list and the start |
-| `rust/src/gen.rs` | The M5040G generator: its state, SDP, SAP announcement and frame loop |
-| `rust/src/rx.rs` | The M5040R receiver: its state, the join and the read of each packet |
+| `rust/src/generator.rs` | The M5040G generator: its state, SDP, SAP announcement and frame loop |
+| `rust/src/receiver.rs` | The M5040R receiver: its state, the join and the read of each packet |
 | `rust/src/chat.rs` | The M5040T chat room: the line's UDW, the seats, the repeats, the log, the transcript and the MXL data flows |
 | `rust/src/store.rs` | The settings in `anc.json` |
 | `rust/wire/` | The wire format, a library that both crates use: the timed record, the CEA-608 pairs, the MXL grain |

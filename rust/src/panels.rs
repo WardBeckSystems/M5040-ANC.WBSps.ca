@@ -36,7 +36,7 @@ use wbs_plugin::services;
 
 use crate::chat::{self, hear_all, rtp_packets, seat_json, seat_load, seat_post, seat_socket, Line, Seat, MXL, OWN, REPEATS, TICK};
 use crate::st2110_40::{self, AncPacket, CHAT_SDID, TEXT_DID};
-use crate::{direct, lock, rx, DEFAULT_PORT, PT};
+use crate::{direct, lock, receiver, DEFAULT_PORT, PT};
 
 /// The turrets, and the panels. Why: the intercom has eight of each.
 const EACH: usize = 8;
@@ -54,7 +54,7 @@ const RETRY: Duration = Duration::from_secs(5);
 /// One receiver: where it listens, what came, its history and its group.
 struct Panel {
     seat: Seat,
-    data: rx::Rx,
+    data: receiver::Receiver,
     lines: VecDeque<Line>,
     /// The people heard: sender → (name, last time).
     people: BTreeMap<u32, (String, f64)>,
@@ -65,7 +65,7 @@ struct Panel {
 impl Panel {
     /// Gives a receiver on `seat` that heard nothing. Why: the start, a load and a new address.
     fn new(seat: Seat) -> Panel {
-        Panel { seat, data: rx::Rx::default(), lines: VecDeque::new(), people: BTreeMap::new(), voice: 0 }
+        Panel { seat, data: receiver::Receiver::default(), lines: VecDeque::new(), people: BTreeMap::new(), voice: 0 }
     }
     /// Gives the group and port that it joins (None: empty, or an MXL flow). Why: the thread opens the sockets.
     fn net(&self) -> Option<(Ipv4Addr, u16)> {
@@ -198,7 +198,7 @@ pub(crate) fn json(one: &str) -> Result<Value, String> {
     if !one.is_empty() {
         let i = index(one)?;
         // What it can listen to: the ST 2110-40 streams heard, and the MXL data flows. Before the lock.
-        let mut src: Vec<Value> = rx::anc_sources().iter().map(|s| json!({"key": s["key"], "name": s["name"]})).collect();
+        let mut src: Vec<Value> = receiver::anc_sources().iter().map(|s| json!({"key": s["key"], "name": s["name"]})).collect();
         src.extend(chat::mxl_sources().iter().map(|f| json!({"key": format!("{MXL}{}", f["id"].as_str().unwrap_or_default()), "name": f["label"]})));
         let mut v = lock(panels())[i].json(i, now, true);
         v["sources"] = json!(src);
@@ -311,7 +311,7 @@ pub(crate) fn devices() -> Vec<wbs_plugin::Device> {
 fn take(list: &mut [Panel], to: (Ipv4Addr, u16), b: &[u8], from: &str, now: f64) {
     let pkts = rtp_packets(b);
     for (i, p) in list.iter_mut().enumerate().filter(|(_, p)| p.net() == Some(to)) {
-        rx::read(&mut p.data, b, from, now);
+        receiver::read(&mut p.data, b, from, now);
         p.chat(&direct::for_panel(&id(i), &pkts, &ours), now);
     }
 }
@@ -334,7 +334,7 @@ fn read_mxl() {
                 p.seat.error.clear();
                 for g in grains {
                     // A grain is the payload from its Length field on: the two bytes before it are not kept.
-                    rx::read_payload(&mut p.data, &[&[0, 0], g.as_slice()].concat(), now);
+                    receiver::read_payload(&mut p.data, &[&[0, 0], g.as_slice()].concat(), now);
                     p.chat(&direct::for_panel(&id(i), &grain_packets(&g), &ours), now);
                 }
             }

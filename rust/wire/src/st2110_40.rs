@@ -3,8 +3,8 @@
 //! and reads it from the RFC only. A Wireshark dissector (NEOAdvancedTechnology/smpte2110-40-dissector) reads what
 //! this file writes. None of its code is in this file.
 //!
-//! Why a separate file: the wire format is one job, with no state, no threads and no network. Used by gen.rs (the
-//! writer), rx.rs (the reader) and lib.rs (Rate, Tc).
+//! Why a separate file: the wire format is one job, with no state, no threads and no network. Used by generator.rs (the
+//! writer), receiver.rs (the reader) and lib.rs (Rate, Tc).
 //!
 //! RTP payload (after the 12-byte RTP header):
 //! ```text

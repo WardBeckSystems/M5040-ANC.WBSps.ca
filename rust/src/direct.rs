@@ -11,7 +11,7 @@
 //! What was said is kept in memory only, as the M5040C's captions are: chat.rs writes no spoken line to the log or to
 //! the transcript.
 //!
-//! Why: the user asked for it (user, 2026-12-16: "when their mic is open and they talk to that person their intercom
+//! Why: the user asked for it (user, 2026-12-16: "when their microphone is open and they talk to that person their intercom
 //! chat and whisper voice to text goes with it").
 
 use serde_json::{Map, Value};
@@ -29,12 +29,12 @@ pub(crate) fn sender_of(id: &str) -> u32 {
 
 /// Asks another plugin of the Tap for `path`. Null when nobody answers.
 fn ask(path: &str) -> Value {
-    wbs_plugin::route_get(path, "").and_then(|r| wbs_plugin::params::reply_value(&r)).unwrap_or(Value::Null)
+    wbs_plugin::route_get(path, "").and_then(|reply| wbs_plugin::params::reply_value(&reply)).unwrap_or(Value::Null)
 }
 
-/// Gives the ids of a JSON list, in small letters.
-pub(crate) fn ids(v: &Value) -> Vec<String> {
-    v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect()
+/// Gives the ids of a JSON (JavaScript Object Notation) list, in small letters.
+pub(crate) fn ids(value: &Value) -> Vec<String> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect()
 }
 
 /// Gives whom `id` talks to now; empty: nobody. Why: a typed reply goes where the voice goes.
@@ -44,60 +44,60 @@ pub(crate) fn talks_to(id: &str) -> Vec<String> {
 
 /// Gives the name of a person: the one that the user gave them on the INTERCOM, else TURRET n, PANEL n, LINE n.
 fn name_of(id: &str, names: &Value) -> String {
-    let given = names[id.to_ascii_uppercase()].as_str().map(str::trim).filter(|n| !n.is_empty());
+    let given = names[id.to_ascii_uppercase()].as_str().map(str::trim).filter(|name| !name.is_empty());
     given.map(String::from).unwrap_or_else(|| {
-        let kind = id.trim_end_matches(|c: char| c.is_ascii_digit());
+        let kind = id.trim_end_matches(|character: char| character.is_ascii_digit());
         let word = match kind { "stn" => "TURRET", "pnl" => "PANEL", k => k };
         format!("{} {}", word.to_ascii_uppercase(), &id[kind.len()..]).trim().to_string()
     })
 }
 
 /// Cuts a text between words into pieces of at most `max` bytes (a longer word is cut). Why: a record has 255 bytes.
-pub(crate) fn pieces(text: &str, max: usize) -> Vec<String> {
-    let max = max.max(8);
+pub(crate) fn pieces(text: &str, maximum_bytes: usize) -> Vec<String> {
+    let limit = maximum_bytes.max(8);
     let mut out: Vec<String> = Vec::new();
-    for mut w in text.split_whitespace() {
-        while !w.is_empty() {
-            let fits = out.last().is_some_and(|l| l.len() + 1 + w.len() <= max);
-            if let (true, Some(l)) = (fits, out.last_mut()) {
-                l.push(' ');
-                l.push_str(w);
+    for mut word in text.split_whitespace() {
+        while !word.is_empty() {
+            let fits = out.last().is_some_and(|last| last.len() + 1 + word.len() <= limit);
+            if let (true, Some(last)) = (fits, out.last_mut()) {
+                last.push(' ');
+                last.push_str(word);
                 break;
             }
-            let head = wbs_anc_wire::cut(w, max);
+            let head = wbs_anc_wire::cut(word, limit);
             out.push(head.to_string());
-            w = &w[head.len()..];
+            word = &word[head.len()..];
         }
     }
     out
 }
 
 /// Applies `say` of POST /api/anc: {id, to: [ids], text, name?}. Why: each C303 gives the phrases of its talker.
-pub(crate) fn say(o: &Map<String, Value>) -> Result<(), String> {
-    let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().trim();
-    let id = s("id").to_ascii_lowercase();
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+pub(crate) fn say(body: &Map<String, Value>) -> Result<(), String> {
+    let field_text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default().trim();
+    let id = field_text("id").to_ascii_lowercase();
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Err("say: id must be a person of the intercom (stn3, pnl1, line2)".into());
     }
-    let to = ids(o.get("to").unwrap_or(&Value::Null));
+    let to = ids(body.get("to").unwrap_or(&Value::Null));
     if to.is_empty() {
         return Err("say: to must name who it is for".into());
     }
-    let name = if s("name").is_empty() { name_of(&id, &ask("/api/statebase")["values"]["xtm.coms.names"]) } else { s("name").to_string() };
-    let m = Mark { to, spoken: true };
-    for text in pieces(s("text"), room(&name, &m)) {
-        let (l, _) = chat::reply(sender_of(&id), &name, &text, &m);
-        panels::own(&id, l);
+    let name = if field_text("name").is_empty() { name_of(&id, &ask("/api/statebase")["values"]["xtm.coms.names"]) } else { field_text("name").to_string() };
+    let mark = Mark { to, spoken: true };
+    for text in pieces(field_text("text"), room(&name, &mark)) {
+        let (line, _) = chat::reply(sender_of(&id), &name, &text, &mark);
+        panels::own(&id, line);
     }
     Ok(())
 }
 
 /// Gives the packets that panel `id` may show: for the room, for it, or of itself. `ours` tells if a SENDER is a person
 /// of this Tap. Why: the ids of a line are of its own Tap; stn2 of another studio is not our stn2.
-pub(crate) fn for_panel(id: &str, pkts: &[AncPacket], ours: &dyn Fn(u32) -> bool) -> Vec<AncPacket> {
-    pkts.iter().filter(|p| {
-        let m = mark(&p.udw);
-        m.to.is_empty() || decode(&p.udw).is_some_and(|l| l.sender == sender_of(id) || (ours(l.sender) && m.to.iter().any(|t| t == id)))
+pub(crate) fn for_panel(id: &str, packets: &[AncPacket], ours: &dyn Fn(u32) -> bool) -> Vec<AncPacket> {
+    packets.iter().filter(|packet| {
+        let packet_mark = mark(&packet.udw);
+        packet_mark.to.is_empty() || decode(&packet.udw).is_some_and(|record| record.sender == sender_of(id) || (ours(record.sender) && packet_mark.to.iter().any(|target| target == id)))
     }).cloned().collect()
 }
 
@@ -111,25 +111,25 @@ mod tests {
 
     #[test]
     fn a_line_goes_to_whom_it_is_for() {
-        let pkt = |from: u32, to: &[&str]| {
-            let udw = encode_marked(&TimedRecord { sender: from, sequence: 1, time_milliseconds: 1, name: "A".into(), text: "GO".into() }, &Mark { to: to.iter().map(|s| s.to_string()).collect(), spoken: true });
+        let packet_for = |from: u32, to: &[&str]| {
+            let udw = encode_marked(&TimedRecord { sender: from, sequence: 1, time_milliseconds: 1, name: "A".into(), text: "GO".into() }, &Mark { to: to.iter().map(|text| text.to_string()).collect(), spoken: true });
             vec![AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw }]
         };
         let me = sender_of("stn3");
-        let ours = |s: u32| s == me;
-        let seen = |id: &str, p: &[AncPacket]| for_panel(id, p, &ours).len() == 1;
-        let p = pkt(me, &["stn2", "pnl1"]);
-        assert!(seen("stn2", &p) && seen("pnl1", &p), "the people talked to");
-        assert!(seen("stn3", &p), "the talker");
-        assert!(!seen("stn1", &p) && !seen("pnl2", &p), "nobody else");
-        assert!(seen("stn1", &pkt(me, &[])), "a line for the room");
-        assert!(!seen("stn2", &pkt(0xB0B, &["stn2"])), "stn2 of another Tap is not ours");
+        let ours = |sender: u32| sender == me;
+        let seen = |id: &str, packets: &[AncPacket]| for_panel(id, packets, &ours).len() == 1;
+        let packet = packet_for(me, &["stn2", "pnl1"]);
+        assert!(seen("stn2", &packet) && seen("pnl1", &packet), "the people talked to");
+        assert!(seen("stn3", &packet), "the talker");
+        assert!(!seen("stn1", &packet) && !seen("pnl2", &packet), "nobody else");
+        assert!(seen("stn1", &packet_for(me, &[])), "a line for the room");
+        assert!(!seen("stn2", &packet_for(0xB0B, &["stn2"])), "stn2 of another Tap is not ours");
     }
 
     #[test]
     fn names_and_pieces() {
-        let n = json!({"STN1": "ANNA", "PNL2": " "});
-        assert_eq!((name_of("stn1", &n), name_of("pnl2", &n), name_of("line4", &n)), ("ANNA".into(), "PANEL 2".into(), "LINE 4".into()));
+        let names = json!({"STN1": "ANNA", "PNL2": " "});
+        assert_eq!((name_of("stn1", &names), name_of("pnl2", &names), name_of("line4", &names)), ("ANNA".into(), "PANEL 2".into(), "LINE 4".into()));
         assert_eq!(pieces("stand by for the open now", 10), ["stand by", "for the", "open now"]);
         assert_eq!(pieces(&"é".repeat(9), 9), ["éééé", "éééé", "é"]);
         assert!(pieces("  ", 10).is_empty());
@@ -137,8 +137,8 @@ mod tests {
 
     #[test]
     fn say_needs_a_person_and_someone_to_say_it_to() {
-        let p = |v: Value| say(v.as_object().unwrap());
-        assert!(p(json!({"id": "", "to": ["stn2"], "text": "x"})).is_err());
-        assert!(p(json!({"id": "stn1", "to": [], "text": "x"})).is_err());
+        let say_value = |value: Value| say(value.as_object().unwrap());
+        assert!(say_value(json!({"id": "", "to": ["stn2"], "text": "x"})).is_err());
+        assert!(say_value(json!({"id": "stn1", "to": [], "text": "x"})).is_err());
     }
 }
