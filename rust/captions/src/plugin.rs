@@ -60,3 +60,29 @@ pub fn params() -> Vec<wbs_plugin::params::Param> {
         Param::text(M, "captions/src", "M5040C · INPUT").read(A, "/src").write(A, r#"{"src": $v}"#),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{api, body::CaptionsPost, st, AUDIO_FLOW};
+    use wbs_plugin::path::Input;
+    use wbs_rackio::lock;
+
+    /// The SDP contract (host/tests/sdp_paths.rs): the path of the audio sent on follows the INPUT and ENABLE.
+    #[test]
+    fn the_path_follows_its_source() {
+        let set = |b: CaptionsPost| api::apply(&mut lock(st()), b);
+        assert_eq!(super::hop("wbs-other"), None, "not one of its flows");
+        set(CaptionsPost { src: Some("wbs-test-a".into()), enable: Some(true), ..Default::default() });
+        let a = super::hop(AUDIO_FLOW).unwrap();
+        assert_eq!(a.inputs, vec![Input::Flow("wbs-test-a".into())], "{a:?}");
+        assert!(!a.idle, "ENABLE on: live");
+        set(CaptionsPost { src: Some("wbs-test-b".into()), ..Default::default() });
+        let b = super::hop(AUDIO_FLOW).unwrap();
+        assert_eq!(b.inputs, vec![Input::Flow("wbs-test-b".into())], "the new INPUT: {b:?}");
+        assert_ne!(a, b);
+        set(CaptionsPost { enable: Some(false), ..Default::default() });
+        assert!(super::hop(AUDIO_FLOW).unwrap().idle, "ENABLE off: idle");
+        set(CaptionsPost { src: Some(String::new()), ..Default::default() });
+        assert!(super::hop(AUDIO_FLOW).unwrap().inputs.is_empty(), "the INPUT taken: no input");
+    }
+}
