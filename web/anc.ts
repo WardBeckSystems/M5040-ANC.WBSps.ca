@@ -1,12 +1,12 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The state of the ANC face: the poll of GET /api/anc and the POSTs. The Ward-Beck Audio Tap runs the M5040G generator
- * and the M5040R receiver of SMPTE ST 2110-40 ancillary data (this repo's rust/, /api/anc).
+ * The state of the ANC (ancillary data) face: the poll of GET /api/anc and the POSTs. The Ward-Beck Audio Tap runs the M5040G generator
+ * and the M5040R receiver of SMPTE (Society of Motion Picture and Television Engineers) ST 2110-40 ancillary data (this repository's rust/, /api/anc).
  *
  * The Tap also runs the M5040T ANC chat room (me and five talkers, each line an ST 2110-40 ANC packet, 50 / 02, and
- * each talker's lines also written as an MXL data flow).
+ * each talker's lines also written as an MXL (Media eXchange Layer) data flow).
  *
- * Why a separate file: the state and the network are one job, apart from the HTML of the face. Used by index.ts.
+ * Why a separate file: the state and the network are one job, apart from the HTML (HyperText Markup Language) of the face. Used by index.ts.
  * The poll runs twice a second, only while the rack shows ("lazy off screen").
  */
 
@@ -17,18 +17,18 @@ import { tapBase } from '../../src/core/tap-base';
 const DAEMON = tapBase();
 
 /** The generator's part of GET /api/anc. Why: the face draws the M5040G from it. */
-export interface AncGen {
+export interface AncGenerator {
   enable: boolean; name: string; caption: string; song: string; text: string; art: boolean; meters: boolean; art_names: string; cap_now: string; meta_now: string;
   rate: string; tc: boolean; cc: boolean; meta: boolean;
   group: string; port: number; frames: number; timecode: string; error: string; dest: string;
 }
-/** One DID / SDID that the receiver heard. Why: the face lists each one. */
-export interface AncDid { did: string; sdid: string; name: string; count: number; line: number; age_s: number }
+/** One DID (Data Identifier) / SDID (Secondary Data Identifier) that the receiver heard. Why: the face lists each one. */
+export interface AncDataIdentifier { did: string; sdid: string; name: string; count: number; line: number; age_s: number }
 /** The receiver's part of GET /api/anc. Why: the face draws the M5040R from it. */
-export interface AncRx {
+export interface AncReceiver {
   enable: boolean; src: string; src_name: string; group: string; port: number; fps: number; packets: number; anc: number; pps: number;
   seq_gaps: number; parity_errors: number; checksum_errors: number; truncated: number; not_anc: number; cdp_bad: number;
-  from: string; pt: number; age_s: number; timecode: string; caption: string; text: string; error: string; dids: AncDid[];
+  from: string; pt: number; age_s: number; timecode: string; caption: string; text: string; error: string; dids: AncDataIdentifier[];
 }
 /** One talker's seat in the chat room. Why: the face draws one row for each seat. */
 export interface ChatSeat {
@@ -40,12 +40,12 @@ export interface ChatSeat {
   mxl_flow: string;
   /** The seat's address: '<group>:<port>', 'mxl:<flow id>' or '@own', then '/<sender>' when it keeps one person ('' = empty). */
   addr: string;
-  /** The person that the seat keeps (8 hex digits, '' = anyone), and the sender last heard. */
+  /** The person that the seat keeps (8 hexadecimal digits, '' = anyone), and the sender last heard. */
   sender: string; heard_sender: string;
 }
 /**
  * One line of the chat transcript (seat 0 = me), from the line's metadata fields: when it was said (`at`, the sender's
- * TIME, and its TC100 `tc`), when it was heard, the sender (8 hex digits), the name, the text and the sequence.
+ * TIME, and its TC100 `tc`), when it was heard, the sender (8 hexadecimal digits), the name, the text and the sequence.
  * Why: the face's transcript lists them, oldest first.
  */
 export interface ChatLine { at: number; tc: string; heard: number; seat: number; sender: string; name: string; text: string; seq: number }
@@ -63,7 +63,7 @@ export interface AncChat {
 /**
  * A change of one seat: a typed address (`addr`: '<group>[:<port>]', 'mxl:<flow id>', '@own', 'NONE', then
  * '/<sender>'), a pick (`src`: a Discovery key, '@own', 'mxl:<flow id>' or '' = empty), the person it keeps
- * (`sender`, 8 hex digits, '' = anyone), a label, or a group and port.
+ * (`sender`, 8 hexadecimal digits, '' = anyone), a label, or a group and port.
  */
 export interface ChatSeatChange { addr?: string; src?: string; sender?: string; name?: string; group?: string; port?: number }
 /** The `chat` object of POST /api/anc. Why: the face, a script and the tests send it. */
@@ -72,7 +72,7 @@ export interface ChatChange { enable?: boolean; name?: string; mxl?: boolean; li
 /** An ST 2110-40 stream that Discovery heard. Why: the SOURCE list shows them. */
 export interface AncSource { key: string; name: string; protocol: string }
 /** The whole reply of GET /api/anc. Why: the state keeps the last reply. */
-export interface Anc { gen: AncGen; rx: AncRx; chat: AncChat; sources: AncSource[] }
+export interface Anc { gen: AncGenerator; rx: AncReceiver; chat: AncChat; sources: AncSource[] }
 
 /** The talkers' seats beside mine. Why: the room has me and five talkers. */
 export const SEATS = 5;
@@ -93,7 +93,7 @@ export const fresh = (): Anc => ({
  * Why: the face redraws only when the reply changes, and a click shows at once before the Tap answers.
  */
 class AncState {
-  a: Anc = fresh();
+  reply: Anc = fresh();
   online = false;
   private listeners = new Set<() => void>();
   private shape = '';
@@ -101,11 +101,11 @@ class AncState {
   private busy = false;
 
   /** Adds a listener for a change of the state; gives the function that removes it. Why: the face redraws on a change. */
-  onChange(cb: () => void): () => void { this.listeners.add(cb); return () => this.listeners.delete(cb); }
+  onChange(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   /** Calls each listener. Why: a new reply or a local change must redraw the face. */
-  private emit(): void { this.listeners.forEach((cb) => cb()); }
+  private emit(): void { this.listeners.forEach((listener) => listener()); }
   /** Polls only while `el` shows. Why: hidden views must not load the Tap ("lazy off screen"). */
-  watch(el: Element): void { this.timer.watch(el); }
+  watch(element: Element): void { this.timer.watch(element); }
 
   /**
    * Gets GET /api/anc. On a failure, it shows NO TAP once.
@@ -116,15 +116,15 @@ class AncState {
     if (this.busy) return;
     this.busy = true;
     try {
-      this.a = await (await fetch(`${DAEMON}/api/anc`, { cache: 'no-store' })).json();
+      this.reply = await (await fetch(`${DAEMON}/api/anc`, { cache: 'no-store' })).json();
       // A Tap from before the chat room gives no chat: keep the empty room.
-      if (!this.a.chat) this.a.chat = fresh().chat;
+      if (!this.reply.chat) this.reply.chat = fresh().chat;
       this.online = true;
     } catch {
-      if (this.online) { this.online = false; this.a = fresh(); this.shape = ''; this.emit(); }
+      if (this.online) { this.online = false; this.reply = fresh(); this.shape = ''; this.emit(); }
       return;
     } finally { this.busy = false; }
-    const shape = JSON.stringify(this.a);
+    const shape = JSON.stringify(this.reply);
     if (shape !== this.shape) { this.shape = shape; this.emit(); }
   }
 
@@ -133,18 +133,18 @@ class AncState {
    *
    * Why: each key and screen of the face changes the rack through it. The next poll shows the true state.
    */
-  set(change: { gen?: Partial<AncGen>; rx?: Partial<AncRx> & { clear?: boolean }; chat?: ChatChange }): void {
+  set(change: { gen?: Partial<AncGenerator>; rx?: Partial<AncReceiver> & { clear?: boolean }; chat?: ChatChange }): void {
     if (!this.online) return;
-    if (change.gen) Object.assign(this.a.gen, change.gen);
-    if (change.rx) Object.assign(this.a.rx, change.rx);
-    if (change.chat?.enable !== undefined) this.a.chat.enable = change.chat.enable;
-    if (change.chat?.name) this.a.chat.name = change.chat.name;
-    if (change.chat?.mxl !== undefined) this.a.chat.mxl = change.chat.mxl;
-    if (change.chat?.line) { this.a.chat.line = change.chat.line; this.a.chat.enable = true; }
+    if (change.gen) Object.assign(this.reply.gen, change.gen);
+    if (change.rx) Object.assign(this.reply.rx, change.rx);
+    if (change.chat?.enable !== undefined) this.reply.chat.enable = change.chat.enable;
+    if (change.chat?.name) this.reply.chat.name = change.chat.name;
+    if (change.chat?.mxl !== undefined) this.reply.chat.mxl = change.chat.mxl;
+    if (change.chat?.line) { this.reply.chat.line = change.chat.line; this.reply.chat.enable = true; }
     this.shape = '';
     this.emit();
     void fetch(`${DAEMON}/api/anc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })
-      .then(async (r) => { if (r.ok) this.a = await r.json(); })
+      .then(async (response) => { if (response.ok) this.reply = await response.json(); })
       .catch(() => {})
       .finally(() => { this.shape = ''; void this.poll(); });
   }
@@ -158,9 +158,9 @@ export const say = (line: string): void => { if (line.trim()) anc.set({ chat: { 
  *
  * Why: the seats array of the POST takes null for each seat that does not change.
  */
-export const setSeat = (i: number, change: ChatSeatChange): void => {
+export const setSeat = (seatIndex: number, change: ChatSeatChange): void => {
   const seats: (ChatSeatChange | null)[] = Array.from({ length: SEATS }, () => null);
-  seats[i] = change;
+  seats[seatIndex] = change;
   anc.set({ chat: { seats } });
 };
 
