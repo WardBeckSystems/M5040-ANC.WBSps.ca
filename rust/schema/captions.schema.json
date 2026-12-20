@@ -48,7 +48,7 @@
       "type": "boolean"
     },
     "src": {
-      "description": "The MXL flow of the input.",
+      "description": "The MXL (Media eXchange Layer) flow of the input.",
       "type": "string"
     },
     "src_label": {
@@ -65,7 +65,7 @@
       "minimum": 0.0
     },
     "dbfs": {
-      "description": "The level of the input, dBFS (−120 for silence).",
+      "description": "The level of the input, decibels full scale (−120 for silence).",
       "type": "number",
       "format": "double"
     },
@@ -88,7 +88,7 @@
       }
     },
     "lang": {
-      "description": "The language that is spoken: en, fr …",
+      "description": "The language that is spoken: its Whisper code (\"en\" English, \"fr\" French …)",
       "type": "string"
     },
     "langs": {
@@ -197,7 +197,7 @@
       ],
       "properties": {
         "seq": {
-          "description": "Its number, as in its ANC record.",
+          "description": "Its number, as in its ANC (ancillary data) record.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0.0
@@ -218,7 +218,7 @@
           "format": "double"
         },
         "tc": {
-          "description": "`at` as UTC hh:mm:ss.",
+          "description": "`at` as UTC (Coordinated Universal Time) hours:minutes:seconds.",
           "type": "string"
         },
         "text": {

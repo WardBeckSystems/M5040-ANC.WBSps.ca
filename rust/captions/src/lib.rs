@@ -1,16 +1,16 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The M5040C, the ANC closed captioner (MOIP → ANC of the XTM): audio in, closed captions out.
+//! The M5040C, the ANC (ancillary data) closed captioner (MOIP (Media over Internet Protocol) → ANC of the XTM (Ward-Beck XTM console)): audio in, closed captions out.
 //!
 //! The user asked for it (user, 2026-12-14: "voice to text recognition over time", "build a rust audio to closed
 //! captions", "I would like to use an open source voice to text library in rust", "these can be a bit delayed", "they
 //! can fade in on the time line as anc receptions with the time stamp", "a loudness anc overlay").
 //!
 //! ```text
-//!   INPUT (an MXL flow) ─► hear.rs: 16 kHz mono ─► phrases ─► stt.rs: Whisper ─► rows of 32 characters
+//!   INPUT (an MXL (Media eXchange Layer) flow) ─► hear.rs: 16 kilohertz mono ─► phrases ─► speech_to_text.rs: Whisper ─► rows of 32 characters
 //!        └► wbs-captions-audio (the same audio, sent on)                                   │
 //!   ANC: send.rs: each row as a timed record (50 / 02, TIME = when it was said) and as CEA-608 (61 / 01)
 //!        ├► an MXL data flow (video/smpte291), always while it is on, and read back: that is a reception
-//!        └► ST 2110-40 to 239.40.<octet 4>.3:5040 while SEND is on, announced over SAP
+//!        └► ST 2110-40 to 239.40.<octet 4>.3:5040 while SEND is on, announced over SAP (Session Announcement Protocol)
 //! ```
 //!
 //! The recognizer is OpenAI's open-source Whisper on candle (Hugging Face), all in Rust. It runs on this machine: no
@@ -23,7 +23,7 @@
 //!
 //! ```text
 //! GET  /api/captions
-//! POST /api/captions {enable?, send?, src?, size?, lang?, clear?}
+//! POST /api/captions `{enable?, send?, src?, size?, lang?, clear?}` (`src`: the source, `lang`: the language)
 //! ```
 //!
 //! Why a crate of its own beside wbs-anc: the recognizer is large and runs in its own process (host/racks.toml).
@@ -36,7 +36,7 @@ pub mod body;
 mod hear;
 mod plugin;
 mod send;
-mod stt;
+mod speech_to_text;
 /// The GET reply.
 pub mod types;
 pub use api::{devices, post, status};
@@ -49,18 +49,18 @@ use std::sync::{Mutex, OnceLock};
 use wbs_rackio::lock;
 use wbs_speech::{cut, rows::timed};
 
-/// The MXL flow of the audio sent on. Why: the API, the worker and the path must agree.
+/// The MXL flow of the audio sent on. Why: the API (Application Programming Interface), the worker and the path must agree.
 pub const AUDIO_FLOW: &str = "wbs-captions-audio";
 /// The input of a new captioner: the bus that the XTM's meters listen to. Why: the rows then stand under the same
 /// sound on the loudness chart.
 pub const MAIN: &str = "wbs-flow-master-stereo";
 /// The seconds that a row is kept. Why: no analyzer keeps more than five minutes (user, 2026-12-05).
-pub const KEEP_S: f64 = 300.0;
+pub const KEEP_SECONDS: f64 = 300.0;
 
 /// One caption row: when it was said, when it came back as ANC (0: not yet), and the text.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
-    pub seq: u32,
+    pub sequence: u32,
     pub at: f64,
     pub end: f64,
     pub heard: f64,
@@ -68,43 +68,43 @@ pub(crate) struct Row {
 }
 
 /// The state of the captioner. Why: the API and the three threads share it under one lock.
-pub(crate) struct Caps {
+pub(crate) struct CaptionerState {
     pub enable: bool,
     pub send: bool,
-    pub src: String,
+    pub source: String,
     pub size: String,
-    pub lang: String,
+    pub language: String,
     // live
-    pub src_label: String,
+    pub source_label: String,
     pub channels: usize,
     pub rate: u32,
     pub peak: f32,
     pub state: types::State,
     pub progress: f64,
     pub error: String,
-    pub lag_s: f64,
+    pub lag_seconds: f64,
     pub dropped: u64,
     pub rows: VecDeque<Row>,
-    pub seq: u32,
+    pub last_sequence: u32,
     pub anc_flow: String,
     pub anc_error: String,
     pub sent: u64,
 }
 
-impl Default for Caps {
-    fn default() -> Caps {
-        Caps {
-            enable: false, send: false, src: MAIN.into(), size: "base".into(), lang: "en".into(), src_label: String::new(), channels: 0, rate: 0,
-            peak: 0.0, state: types::State::Off, progress: 0.0, error: String::new(), lag_s: 0.0, dropped: 0, rows: VecDeque::new(),
-            seq: 0, anc_flow: String::new(), anc_error: String::new(), sent: 0,
+impl Default for CaptionerState {
+    fn default() -> CaptionerState {
+        CaptionerState {
+            enable: false, send: false, source: MAIN.into(), size: "base".into(), language: "en".into(), source_label: String::new(), channels: 0, rate: 0,
+            peak: 0.0, state: types::State::Off, progress: 0.0, error: String::new(), lag_seconds: 0.0, dropped: 0, rows: VecDeque::new(),
+            last_sequence: 0, anc_flow: String::new(), anc_error: String::new(), sent: 0,
         }
     }
 }
 
-impl Caps {
+impl CaptionerState {
     /// Drops the rows older than five minutes. Why: the rule holds also while nothing is said.
     pub fn purge(&mut self, now: f64) {
-        while self.rows.front().is_some_and(|r| now - r.end > KEEP_S) {
+        while self.rows.front().is_some_and(|row| now - row.end > KEEP_SECONDS) {
             self.rows.pop_front();
         }
     }
@@ -112,10 +112,10 @@ impl Caps {
     pub fn say(&mut self, at: f64, end: f64, text: &str) -> Vec<Row> {
         let mut out = Vec::new();
         for (at, end, text) in timed(at, end, text) {
-            self.seq = self.seq.wrapping_add(1);
-            let r = Row { seq: self.seq, at, end, heard: 0.0, text };
-            self.rows.push_back(r.clone());
-            out.push(r);
+            self.last_sequence = self.last_sequence.wrapping_add(1);
+            let row = Row { sequence: self.last_sequence, at, end, heard: 0.0, text };
+            self.rows.push_back(row.clone());
+            out.push(row);
         }
         out
     }
@@ -123,21 +123,21 @@ impl Caps {
 
 /// A phrase of the INPUT for the recognizer. `gen` tells if it is still the same input.
 pub(crate) struct Job {
-    pub gen: u64,
-    pub p: cut::Phrase,
+    pub generation: u64,
+    pub phrase: cut::Phrase,
 }
 
 /// Gives the state of the captioner.
-pub(crate) fn st() -> &'static Mutex<Caps> {
-    static S: OnceLock<Mutex<Caps>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(Caps::default()))
+pub(crate) fn state() -> &'static Mutex<CaptionerState> {
+    static STATE: OnceLock<Mutex<CaptionerState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(CaptionerState::default()))
 }
 /// Counts up at each change of the input, the model or ENABLE. Why: the threads begin again when it changes.
-pub(crate) static GEN: AtomicU64 = AtomicU64::new(0);
+pub(crate) static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Tells if it transmits to the network now (None: the state is busy). Why: demand keeps the Tap awake for it.
 pub(crate) fn sending() -> Option<bool> {
-    st().try_lock().ok().map(|g| g.enable && g.send)
+    state().try_lock().ok().map(|captioner| captioner.enable && captioner.send)
 }
 
 /// Gives the path of captions.json, beside the Tap's log.
@@ -147,24 +147,24 @@ fn file() -> std::path::PathBuf {
 
 /// Saves the settings (never the text). Why: they stay after a restart of the Tap.
 pub(crate) fn save() {
-    let v = { let g = lock(st()); json!({"enable": g.enable, "send": g.send, "src": g.src, "size": g.size, "lang": g.lang}) };
-    if let Err(e) = std::fs::write(file(), v.to_string()) {
-        wbs_log::warn("captions", &format!("could not save {}: {e}", file().display()));
+    let settings = { let captioner = lock(state()); json!({"enable": captioner.enable, "send": captioner.send, "src": captioner.source, "size": captioner.size, "lang": captioner.language}) };
+    if let Err(error) = std::fs::write(file(), settings.to_string()) {
+        wbs_log::warn("captions", &format!("could not save {}: {error}", file().display()));
     }
 }
 
 /// Brings back the settings and starts the threads. Why: the plugin calls it once.
 pub fn start() {
-    if let Some(Value::Object(v)) = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()) {
-        if let Ok(b) = body::parse(&v) {
-            api::apply(&mut lock(st()), b);
+    if let Some(Value::Object(settings)) = std::fs::read_to_string(file()).ok().and_then(|text| serde_json::from_str(&text).ok()) {
+        if let Ok(body) = body::parse(&settings) {
+            api::apply(&mut lock(state()), body);
         }
     }
     // The record's number starts from the clock. Why: a receiver drops a number that it has seen.
-    lock(st()).seq = wbs_common::now_f64() as u32;
-    let (tx, rx) = std::sync::mpsc::sync_channel(32);
-    let spawn = |name: &str, f: Box<dyn FnOnce() + Send>| { let _ = std::thread::Builder::new().name(name.into()).spawn(f); };
-    spawn("captions-hear", Box::new(move || hear::run(tx)));
-    spawn("captions-stt", Box::new(move || stt::run(rx)));
+    lock(state()).last_sequence = wbs_common::now_f64() as u32;
+    let (phrase_sender, phrase_receiver) = std::sync::mpsc::sync_channel(32);
+    let spawn = |name: &str, work: Box<dyn FnOnce() + Send>| { let _ = std::thread::Builder::new().name(name.into()).spawn(work); };
+    spawn("captions-hear", Box::new(move || hear::run(phrase_sender)));
+    spawn("captions-stt", Box::new(move || speech_to_text::run(phrase_receiver)));
     spawn("captions-anc", Box::new(send::run));
 }

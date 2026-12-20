@@ -3,7 +3,7 @@
 //!
 //! Why a separate file: the audio must run on while the recognizer thinks. Used by: lib.rs `start`.
 
-use crate::{st, Job, types::State, AUDIO_FLOW, GEN};
+use crate::{state, Job, types::State, AUDIO_FLOW, GENERATION};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::Arc;
@@ -16,110 +16,110 @@ use wbs_speech::cut::{Cutter, To16k};
 struct Out(Arc<MxlFlow>, usize, u32);
 
 /// Makes the output flow at this width and rate. Takes the old one away.
-fn open(old: Option<Out>, ch: usize, rate: u32) -> Option<Out> {
-    if let Some(o) = old {
-        if o.1 == ch && o.2 == rate {
-            return Some(o);
+fn open(old: Option<Out>, channels: usize, rate: u32) -> Option<Out> {
+    if let Some(previous) = old {
+        if previous.1 == channels && previous.2 == rate {
+            return Some(previous);
         }
-        close(Some(o));
+        close(Some(previous));
     }
-    let e = engine();
-    let f = Arc::new(MxlFlow::new(&e.shm_base_dir(), &e.domain_id(), AUDIO_FLOW, "M5040C AUDIO", rate, ch, rate as usize * RING_S, 256, "rack"));
-    wbs_mxl::register_flow(f.clone());
-    Some(Out(f, ch, rate))
+    let mxl_engine = engine();
+    let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), AUDIO_FLOW, "M5040C AUDIO", rate, channels, rate as usize * RING_S, 256, "rack"));
+    wbs_mxl::register_flow(flow.clone());
+    Some(Out(flow, channels, rate))
 }
 /// Takes the output flow away. Why: an idle captioner transmits nothing.
-fn close(o: Option<Out>) {
-    if let Some(o) = o {
-        wbs_mxl::unregister_flow(&o.0.flow_id);
-        o.0.close();
+fn close(output: Option<Out>) {
+    if let Some(flow) = output {
+        wbs_mxl::unregister_flow(&flow.0.flow_id);
+        flow.0.close();
     }
 }
 
 /// The loop: opens the INPUT (again each second while it is missing), reads each new block, sends it on and cuts it.
-pub(crate) fn run(tx: SyncSender<Job>) {
-    let mut gen = u64::MAX;
-    let mut r: Option<Reader> = None;
+pub(crate) fn run(phrase_sender: SyncSender<Job>) {
+    let mut generation = u64::MAX;
+    let mut reader: Option<Reader> = None;
     let mut out: Option<Out> = None;
     let mut cursor = 0usize;
     let mut tries: Option<Instant> = None;
     let mut cutter = Cutter::default();
-    let mut to16 = To16k::new(48_000);
+    let mut to_16_kilohertz = To16k::new(48_000);
     let mut pass = Instant::now();
     while !wbs_common::is_shutting_down() {
-        let now = GEN.load(Ordering::Acquire);
-        if now != gen {
-            (gen, r, tries) = (now, None, None);
+        let now = GENERATION.load(Ordering::Acquire);
+        if now != generation {
+            (generation, reader, tries) = (now, None, None);
             cutter = Cutter::default();
         }
-        let (enable, src) = { let g = lock(st()); (g.enable, g.src.clone()) };
+        let (enable, source) = { let captioner = lock(state()); (captioner.enable, captioner.source.clone()) };
         if !enable {
             close(out.take());
-            r = None;
+            reader = None;
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
-        let Some(x) = &r else {
-            if !src.is_empty() && tries.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+        let Some(open_reader) = &reader else {
+            if !source.is_empty() && tries.is_none_or(|tried| tried.elapsed() >= Duration::from_secs(1)) {
                 tries = Some(Instant::now());
-                match Reader::open(&src).filter(|x| (1..=MAX_CHANNELS).contains(&x.channels())) {
-                    Some(x) => {
-                        cursor = x.head().unwrap_or(0);
-                        to16 = To16k::new(x.rate());
+                match Reader::open(&source).filter(|candidate| (1..=MAX_CHANNELS).contains(&candidate.channels())) {
+                    Some(opened) => {
+                        cursor = opened.head().unwrap_or(0);
+                        to_16_kilohertz = To16k::new(opened.rate());
                         cutter = Cutter::default();
                         pass = Instant::now();
-                        out = open(out.take(), x.channels(), x.rate());
-                        let mut g = lock(st());
-                        (g.src_label, g.channels, g.rate) = (x.label(), x.channels(), x.rate());
-                        g.error.clear();
-                        drop(g);
-                        r = Some(x);
+                        out = open(out.take(), opened.channels(), opened.rate());
+                        let mut captioner = lock(state());
+                        (captioner.source_label, captioner.channels, captioner.rate) = (opened.label(), opened.channels(), opened.rate());
+                        captioner.error.clear();
+                        drop(captioner);
+                        reader = Some(opened);
                     }
-                    None => { let mut g = lock(st()); g.error = format!("INPUT: {src} not found"); g.peak = 0.0; }
+                    None => { let mut captioner = lock(state()); captioner.error = format!("INPUT: {source} not found"); captioner.peak = 0.0; }
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let (Some(head), len) = (x.head(), x.len().max(1)) else { r = None; continue };
-        let mut n = (head + len - cursor) % len;
-        if n == 0 {
+        let (Some(head), ring_length) = (open_reader.head(), open_reader.len().max(1)) else { reader = None; continue };
+        let mut available = (head + ring_length - cursor) % ring_length;
+        if available == 0 {
             pass = Instant::now();
             std::thread::sleep(Duration::from_millis(10));
             continue;
         }
         // A late caption is better than a missing word: it catches up from as far back as the ring safely holds.
-        if n > len / 5 * 4 {
-            cursor = (head + len - MAX_BLOCK) % len;
-            n = MAX_BLOCK;
+        if available > ring_length / 5 * 4 {
+            cursor = (head + ring_length - MAX_BLOCK) % ring_length;
+            available = MAX_BLOCK;
         }
-        let n = n.min(MAX_BLOCK);
-        let block = x.read(cursor, n); // It waits here while the Tap sleeps (wbs_common::demand).
+        let frames = available.min(MAX_BLOCK);
+        let block = open_reader.read(cursor, frames); // It waits here while the Tap sleeps (wbs_common::demand).
         if pass.elapsed() > Duration::from_millis(1500) {
             // It slept (nobody looks and SEND is off): what was said before and what comes now are not one phrase.
-            (cutter, to16, pass) = (Cutter::default(), To16k::new(x.rate()), Instant::now());
-            cursor = x.head().unwrap_or(0);
+            (cutter, to_16_kilohertz, pass) = (Cutter::default(), To16k::new(open_reader.rate()), Instant::now());
+            cursor = open_reader.head().unwrap_or(0);
             continue;
         }
         pass = Instant::now();
-        cursor = (cursor + n) % len;
-        let behind = ((head + len - cursor) % len) as f64 / x.rate().max(1) as f64;
+        cursor = (cursor + frames) % ring_length;
+        let behind = ((head + ring_length - cursor) % ring_length) as f64 / open_reader.rate().max(1) as f64;
         let at = wbs_common::now_f64() - behind;
-        if let Some(o) = &out {
-            let b: Vec<Vec<f64>> = block.iter().map(|c| c.iter().map(|v| *v as f64).collect()).collect();
-            wbs_mxl::write_planar(&o.0, &b);
+        if let Some(output) = &out {
+            let planar: Vec<Vec<f64>> = block.iter().map(|channel| channel.iter().map(|sample| *sample as f64).collect()).collect();
+            wbs_mxl::write_planar(&output.0, &planar);
         }
-        let k = 1.0 / block.len().max(1) as f32;
-        let mono: Vec<f32> = (0..block.first().map_or(0, Vec::len)).map(|i| block.iter().map(|c| c[i]).sum::<f32>() * k).collect();
-        let peak = mono.iter().fold(0.0f32, |a, v| a.max(v.abs()));
-        let ready = { let mut g = lock(st()); g.peak = peak.max(g.peak * 0.97); matches!(g.state, State::Listening | State::Writing) };
-        let phrases = cutter.push(&to16.push(&mono), at);
+        let scale = 1.0 / block.len().max(1) as f32;
+        let mono: Vec<f32> = (0..block.first().map_or(0, Vec::len)).map(|frame_index| block.iter().map(|channel| channel[frame_index]).sum::<f32>() * scale).collect();
+        let peak = mono.iter().fold(0.0f32, |loudest, sample| loudest.max(sample.abs()));
+        let ready = { let mut captioner = lock(state()); captioner.peak = peak.max(captioner.peak * 0.97); matches!(captioner.state, State::Listening | State::Writing) };
+        let phrases = cutter.push(&to_16_kilohertz.push(&mono), at);
         if !ready {
             continue; // No model yet: nothing to hand over.
         }
-        for p in phrases {
-            if let Err(TrySendError::Full(_)) = tx.try_send(Job { gen, p }) {
-                lock(st()).dropped += 1; // The recognizer is too slow for this model: the newest audio counts.
+        for phrase in phrases {
+            if let Err(TrySendError::Full(_)) = phrase_sender.try_send(Job { generation, phrase }) {
+                lock(state()).dropped += 1; // The recognizer is too slow for this model: the newest audio counts.
             }
         }
     }

@@ -15,12 +15,12 @@ export interface Captions {
   enable: boolean;
   /** SEND: the captions also go to the network (ST 2110-40). */
   send: boolean;
-  /** The MXL flow of the input. */
+  /** The MXL (Media eXchange Layer) flow of the input. */
   src: string;
   src_label: string;
   channels: number;
   rate: number;
-  /** The level of the input, dBFS (−120 for silence). */
+  /** The level of the input, decibels full scale (−120 for silence). */
   dbfs: number;
   state: State;
   /** How much of the model is downloaded, 0 to 1 (while `state` is download). */
@@ -28,7 +28,7 @@ export interface Captions {
   /** The model: tiny, base or small. */
   size: string;
   models: CaptionModel[];
-  /** The language that is spoken: en, fr … */
+  /** The language that is spoken: its Whisper code ("en" English, "fr" French …) */
   lang: string;
   /** The languages to choose from. */
   langs: string[];
@@ -68,7 +68,7 @@ export interface CaptionModel {
 
 /** One caption row: a CEA-608 row of at most 32 characters. */
 export interface CaptionRow {
-  /** Its number, as in its ANC record. */
+  /** Its number, as in its ANC (ancillary data) record. */
   seq: number;
   /** When it was said, unix seconds on the Tap's clock (the TIME of its ANC record). */
   at: number;
@@ -76,7 +76,7 @@ export interface CaptionRow {
   end: number;
   /** When its ANC record was received, unix seconds (0: not yet, or no libmxl on this machine). */
   heard: number;
-  /** `at` as UTC hh:mm:ss. */
+  /** `at` as UTC (Coordinated Universal Time) hours:minutes:seconds. */
   tc: string;
   text: string;
 }
@@ -87,7 +87,7 @@ export interface CaptionsPost {
   enable?: boolean;
   /** The captions to the network (ST 2110-40) too. */
   send?: boolean;
-  /** The MXL flow of the input ("" for none). */
+  /** The MXL (Media eXchange Layer) flow of the input ("" for none). */
   src?: string;
   /** The model: tiny, base or small. */
   size?: string;

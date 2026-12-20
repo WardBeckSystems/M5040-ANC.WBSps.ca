@@ -13,7 +13,7 @@
       "type": "boolean"
     },
     "src": {
-      "description": "The MXL flow of the input (\"\" for none).",
+      "description": "The MXL (Media eXchange Layer) flow of the input (\"\" for none).",
       "type": "string"
     },
     "size": {
