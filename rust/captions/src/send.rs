@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use wbs_anc_wire::queue::Queue;
 use wbs_anc_wire::st2110_40 as anc;
-use wbs_anc_wire::{decode, grain_of, grain_packets, out_socket, Msg, DEFAULT_PORT, FPS, PT};
+use wbs_anc_wire::{decode, grain_of, grain_packets, out_socket, TimedRecord, DEFAULT_PORT, FPS, PT};
 use wbs_plugin::services;
 use wbs_rackio::lock;
 
@@ -46,8 +46,8 @@ pub(crate) fn sender() -> u32 {
 }
 
 /// Gives the record of a row.
-fn record(r: &Row) -> Msg {
-    Msg { sender: sender(), seq: r.seq, time_ms: (r.at * 1000.0).round().max(0.0) as u64, name: NAME.into(), text: r.text.clone() }
+fn record(r: &Row) -> TimedRecord {
+    TimedRecord { sender: sender(), sequence: r.seq, time_milliseconds: (r.at * 1000.0).round().max(0.0) as u64, name: NAME.into(), text: r.text.clone() }
 }
 
 /// Queues rows to go out.
@@ -59,7 +59,7 @@ pub(crate) fn say(rows: &[Row]) {
 /// Marks the rows whose records are in a grain as heard at `now`. Why: the chart shows what was received, not what was sent.
 fn hear(g: &mut crate::Caps, grain: &[u8], me: u32, now: f64) {
     for m in grain_packets(grain).iter().filter_map(|p| decode(&p.udw)).filter(|m| m.sender == me) {
-        if let Some(r) = g.rows.iter_mut().rev().find(|r| r.seq == m.seq && r.heard == 0.0) {
+        if let Some(r) = g.rows.iter_mut().rev().find(|r| r.seq == m.sequence && r.heard == 0.0) {
             r.heard = now;
         }
     }
@@ -183,10 +183,10 @@ mod tests {
                 continue;
             }
             let grain = grain_of(&pkts);
-            let msgs: Vec<Msg> = grain_packets(&grain).iter().filter_map(|p| decode(&p.udw)).collect();
-            times += msgs.iter().filter(|m| m.seq == rows[0].seq).count();
+            let msgs: Vec<TimedRecord> = grain_packets(&grain).iter().filter_map(|p| decode(&p.udw)).collect();
+            times += msgs.iter().filter(|m| m.sequence == rows[0].seq).count();
             if let Some(m) = msgs.first() {
-                assert_eq!((m.time_ms, m.name.as_str()), (1_797_300_000_500, NAME));
+                assert_eq!((m.time_milliseconds, m.name.as_str()), (1_797_300_000_500, NAME));
             }
             for p in pkts.iter().filter(|p| p.did == anc::CDP_DID) {
                 pairs.extend(anc::cdp_read(&p.udw).unwrap().2);

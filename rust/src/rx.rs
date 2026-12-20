@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
-use crate::st2110_40::{self, Tc};
+use crate::st2110_40::{self, Timecode};
 use crate::{default_group, lock, DEFAULT_PORT, FPS};
 
 /// The count, the line and the last time of one DID / SDID. Why: the face lists each DID / SDID that came.
@@ -305,18 +305,18 @@ pub(crate) fn read_payload(r: &mut Rx, body: &[u8], now: f64) {
         if !d.checksum_ok {
             r.checksum_errors += 1;
         }
-        let k = (d.pkt.did, d.pkt.sdid);
+        let k = (d.packet.did, d.packet.sdid);
         let e = r.dids.entry(k).or_default();
         e.count += 1;
-        e.line = d.pkt.line;
+        e.line = d.packet.line;
         e.last = now;
         match k {
             (st2110_40::ATC_DID, st2110_40::ATC_SDID) => {
-                if let Some(tc) = st2110_40::atc_read(&d.pkt.udw) {
-                    r.timecode = atc_text(tc, st2110_40::atc_sub(&d.pkt.udw), r.fps);
+                if let Some(tc) = st2110_40::atc_read(&d.packet.udw) {
+                    r.timecode = atc_text(tc, st2110_40::atc_sub(&d.packet.udw), r.fps);
                 }
             }
-            (st2110_40::CDP_DID, st2110_40::CDP_SDID) => match st2110_40::cdp_read(&d.pkt.udw) {
+            (st2110_40::CDP_DID, st2110_40::CDP_SDID) => match st2110_40::cdp_read(&d.packet.udw) {
                 Some((_, ok, pairs)) => {
                     if !ok {
                         r.cdp_bad += 1;
@@ -328,7 +328,7 @@ pub(crate) fn read_payload(r: &mut Rx, body: &[u8], now: f64) {
                 None => r.cdp_bad += 1,
             },
             (st2110_40::TEXT_DID, st2110_40::TEXT_SDID) => {
-                r.text = String::from_utf8_lossy(&d.pkt.udw).into_owned();
+                r.text = String::from_utf8_lossy(&d.packet.udw).into_owned();
             }
             _ => {}
         }
@@ -339,13 +339,13 @@ pub(crate) fn read_payload(r: &mut Rx, body: &[u8], now: f64) {
 /// quads at 100, as in the TCG's LTC). Bits 27 / 43 give the frame in the group.
 ///
 /// Why: a TC100 ATC shows the true frame 0-99, the same as the TCG.
-fn atc_text(tc: Tc, sub: u8, fps: u64) -> String {
+fn atc_text(tc: Timecode, sub: u8, fps: u64) -> String {
     let g = wbs_generators::ltc::group(fps) as u8;
     if g <= 1 {
         return tc.to_string();
     }
-    let f = tc.f as u32 * g as u32 + (sub % g) as u32;
-    format!("{:02}:{:02}:{:02}{}{:02}", tc.h, tc.m, tc.s, if tc.df { ';' } else { ':' }, f)
+    let f = tc.frames as u32 * g as u32 + (sub % g) as u32;
+    format!("{:02}:{:02}:{:02}{}{:02}", tc.hours, tc.minutes, tc.seconds, if tc.drop_frame { ';' } else { ':' }, f)
 }
 
 /// Reads one CEA-608 field 1 byte pair. A control code (first byte 0x10-0x1F) ends a row on a carriage return.
@@ -428,7 +428,7 @@ mod tests {
     fn sdp_fps_reads_the_rate() {
         assert_eq!(sdp_fps("a=fmtp:100 DID_SDID={0x60,0x60};exactframerate=100\r\n"), Some(100));
         assert_eq!(sdp_fps("a=fmtp:100 exactframerate=30000/1001\r\n"), Some(30));
-        assert_eq!(atc_text(Tc { h: 1, m: 2, s: 3, f: 21, df: false }, 3, 100), "01:02:03:87");
+        assert_eq!(atc_text(Timecode { hours: 1, minutes: 2, seconds: 3, frames: 21, drop_frame: false }, 3, 100), "01:02:03:87");
     }
 
     #[test]

@@ -73,7 +73,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use st2110_40::{Rate, Tc};
+use st2110_40::{Rate, Timecode};
 
 /// The Discovery owner name of the generator's announcement. Why: Discovery replaces the announcements of one owner as a set.
 const OWNER: &str = "anc";
@@ -97,7 +97,7 @@ pub fn default_group() -> Ipv4Addr {
 /// Gives the timecode of a frame count since UTC midnight, at rate `r`. Drop-frame counting applies at 29.97 / 59.94.
 ///
 /// Why: a timecode at a rate other than TC100 needs the drop-frame count. The tests check it against SMPTE 12.
-pub fn tc_of(frames_today: u64, r: Rate) -> Tc {
+pub fn tc_of(frames_today: u64, r: Rate) -> Timecode {
     let fps = r.nominal() as u64;
     let mut n = frames_today;
     let df = r.drop_frame();
@@ -109,12 +109,12 @@ pub fn tc_of(frames_today: u64, r: Rate) -> Tc {
         let m = n % per10;
         n += drop * 9 * d + if m > drop { drop * ((m - drop) / per1) } else { 0 };
     }
-    Tc {
-        f: (n % fps) as u8,
-        s: ((n / fps) % 60) as u8,
-        m: ((n / (fps * 60)) % 60) as u8,
-        h: ((n / (fps * 3600)) % 24) as u8,
-        df,
+    Timecode {
+        frames: (n % fps) as u8,
+        seconds: ((n / fps) % 60) as u8,
+        minutes: ((n / (fps * 60)) % 60) as u8,
+        hours: ((n / (fps * 3600)) % 24) as u8,
+        drop_frame: df,
     }
 }
 
@@ -226,11 +226,11 @@ mod tests {
 
     #[test]
     fn drop_frame_timecode() {
-        let r = Rate { num: 30000, den: 1001 };
+        let r = Rate { numerator: 30000, denominator: 1001 };
         assert_eq!(tc_of(0, r).to_string(), "00:00:00;00");
         assert_eq!(tc_of(1800, r).to_string(), "00:01:00;02", "minute 1 skips ;00 and ;01");
         assert_eq!(tc_of(17982, r).to_string(), "00:10:00;00", "minute 10 keeps them");
-        let n = Rate { num: 25, den: 1 };
+        let n = Rate { numerator: 25, denominator: 1 };
         assert_eq!(tc_of(25 * 3661 + 7, n).to_string(), "01:01:01:07");
     }
 }

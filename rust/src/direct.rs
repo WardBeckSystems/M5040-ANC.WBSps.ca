@@ -15,7 +15,7 @@
 //! chat and whisper voice to text goes with it").
 
 use serde_json::{Map, Value};
-use wbs_anc_wire::dest::{mark, room, Mark};
+use wbs_anc_wire::destination::{mark, room, Mark};
 use wbs_anc_wire::decode;
 
 use crate::st2110_40::AncPacket;
@@ -106,13 +106,13 @@ mod tests {
     use super::*;
     use crate::st2110_40::{CHAT_SDID, TEXT_DID};
     use serde_json::json;
-    use wbs_anc_wire::dest::encode_marked;
-    use wbs_anc_wire::Msg;
+    use wbs_anc_wire::destination::encode_marked;
+    use wbs_anc_wire::TimedRecord;
 
     #[test]
     fn a_line_goes_to_whom_it_is_for() {
         let pkt = |from: u32, to: &[&str]| {
-            let udw = encode_marked(&Msg { sender: from, seq: 1, time_ms: 1, name: "A".into(), text: "GO".into() }, &Mark { to: to.iter().map(|s| s.to_string()).collect(), spoken: true });
+            let udw = encode_marked(&TimedRecord { sender: from, sequence: 1, time_milliseconds: 1, name: "A".into(), text: "GO".into() }, &Mark { to: to.iter().map(|s| s.to_string()).collect(), spoken: true });
             vec![AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw }]
         };
         let me = sender_of("stn3");

@@ -177,7 +177,7 @@ pub(crate) fn gen_loop() {
     let mut cdp_seq = 0u16;
     let mut caps = Captions { queue: Default::default(), last: None };
     let mut last_frame: Option<u64> = None;
-    let cdp_rate = Rate { num: 25, den: 1 };
+    let cdp_rate = Rate { numerator: 25, denominator: 1 };
     loop {
         // Off, or the install profile allows no transmitter. The enable stays, so the generator sends again when allowed.
         if !lock(gen()).enable || wbs_common::profile::refuse_transmit().is_some() {

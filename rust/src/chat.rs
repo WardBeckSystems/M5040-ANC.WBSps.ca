@@ -64,8 +64,8 @@ use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket, CHAT_SDID, TEXT_DID};
-use wbs_anc_wire::dest::{encode_marked, mark, Mark};
-use wbs_anc_wire::{chat_packets, cut, decode, encode, grain_of, grain_packets, Msg, MAX_NAME};
+use wbs_anc_wire::destination::{encode_marked, mark, Mark};
+use wbs_anc_wire::{chat_packets, cut, decode, encode, grain_of, grain_packets, TimedRecord, MAXIMUM_NAME_BYTES};
 use crate::{lock, rx, DEFAULT_PORT, FPS, PT, TC_NAME};
 
 /// The Discovery owner name of the room's announcement. Why: Discovery replaces the announcements of one owner as a set.
@@ -298,12 +298,12 @@ impl Room {
     fn say_as(&mut self, sender: u32, name: &str, text: &str, mark: &Mark) -> Line {
         self.seq = self.seq.wrapping_add(1);
         let now = utc_ms();
-        let udw = encode_marked(&Msg { sender, seq: self.seq, time_ms: now, name: name.to_string(), text: text.to_string() }, mark);
+        let udw = encode_marked(&TimedRecord { sender, sequence: self.seq, time_milliseconds: now, name: name.to_string(), text: text.to_string() }, mark);
         let text = decode(&udw).map(|m| m.text).unwrap_or_default();
         self.outbox.push_back((self.seq, udw, REPEATS));
         self.said = text.clone();
         let at = now as f64 / 1000.0;
-        Line { at, tc: tc_of_ms(now), heard: at, seat: 0, sender, name: cut(name, MAX_NAME).to_string(), text, seq: self.seq, mark: mark.clone() }
+        Line { at, tc: tc_of_ms(now), heard: at, seat: 0, sender, name: cut(name, MAXIMUM_NAME_BYTES).to_string(), text, seq: self.seq, mark: mark.clone() }
     }
 
     /// Gives the ANC packets of one send: each line that repeats (one send less), else a presence packet when
@@ -317,7 +317,7 @@ impl Room {
         }
         self.outbox.retain(|(_, _, left)| *left > 0);
         if out.is_empty() && presence {
-            out.push(pkt(encode(&Msg { sender: self.sender, seq: self.seq, time_ms: utc_ms(), name: self.name.clone(), text: String::new() })));
+            out.push(pkt(encode(&TimedRecord { sender: self.sender, sequence: self.seq, time_milliseconds: utc_ms(), name: self.name.clone(), text: String::new() })));
         }
         out
     }
@@ -352,7 +352,7 @@ static SEAT_GEN: AtomicU64 = AtomicU64::new(0);
 /// repeat gives None; a new line gives the Line, stamped with the sender's TIME (else `now`, when it was heard).
 ///
 /// Why: each seat drops the repeats by the sender and the sequence, and shows only its person's lines.
-fn hear(seat: &mut Seat, idx: usize, m: Msg, now: f64) -> Option<Line> {
+fn hear(seat: &mut Seat, idx: usize, m: TimedRecord, now: f64) -> Option<Line> {
     if seat.sender.is_some_and(|s| s != m.sender) {
         return None;
     }
@@ -362,18 +362,18 @@ fn hear(seat: &mut Seat, idx: usize, m: Msg, now: f64) -> Option<Line> {
     if !m.name.is_empty() {
         seat.talker = m.name.clone();
     }
-    if m.text.is_empty() || seat.seen.contains(&(m.sender, m.seq)) {
+    if m.text.is_empty() || seat.seen.contains(&(m.sender, m.sequence)) {
         return None;
     }
-    seat.seen.push_back((m.sender, m.seq));
+    seat.seen.push_back((m.sender, m.sequence));
     while seat.seen.len() > SEEN {
         seat.seen.pop_front();
     }
     seat.lines += 1;
     seat.line_at = now;
     seat.last_line = m.text.clone();
-    let (at, tc) = if m.time_ms > 0 { (m.time_ms as f64 / 1000.0, tc_of_ms(m.time_ms)) } else { (now, tc_of_ms((now * 1000.0) as u64)) };
-    Some(Line { at, tc, heard: now, seat: idx + 1, sender: m.sender, name: if seat.name.is_empty() { m.name } else { seat.name.clone() }, text: m.text, seq: m.seq, mark: Mark::default() })
+    let (at, tc) = if m.time_milliseconds > 0 { (m.time_milliseconds as f64 / 1000.0, tc_of_ms(m.time_milliseconds)) } else { (now, tc_of_ms((now * 1000.0) as u64)) };
+    Some(Line { at, tc, heard: now, seat: idx + 1, sender: m.sender, name: if seat.name.is_empty() { m.name } else { seat.name.clone() }, text: m.text, seq: m.sequence, mark: Mark::default() })
 }
 
 /// Reads one datagram on a seat: the RTP header, each ANC packet, each 50 / 02 chat line. Gives the new lines.
@@ -534,7 +534,7 @@ fn seat_set(s: &mut Seat, target: Target, sources: &[Value]) -> Result<(), Strin
 pub(crate) fn seat_post(s: &mut Seat, o: &Map<String, Value>, sources: &[Value]) -> Result<bool, String> {
     let mut rejoin = false;
     if let Some(v) = o.get("name").and_then(Value::as_str) {
-        s.name = cut(v.trim(), MAX_NAME).to_string();
+        s.name = cut(v.trim(), MAXIMUM_NAME_BYTES).to_string();
     }
     if let Some(a) = o.get("addr").and_then(Value::as_str) {
         let (target, sender) = parse_addr(a)?;
@@ -590,7 +590,7 @@ pub(crate) fn chat_post(o: &Map<String, Value>) -> Result<(), String> {
     let said = {
         let mut r = lock(room());
         if let Some(v) = o.get("name").and_then(Value::as_str) {
-            let v = cut(v.trim(), MAX_NAME);
+            let v = cut(v.trim(), MAXIMUM_NAME_BYTES);
             if !v.is_empty() {
                 r.name = v.to_string();
             }
@@ -972,7 +972,7 @@ pub(crate) fn seat_json(s: &Seat) -> Value {
 /// the stream yet), or its MXL flow, and the person it keeps. A bad group or port leaves the seat empty. MXL is on unless saved off. Why: store.rs loads them at the start.
 pub(crate) fn load_json(r: &mut Room, v: &Value) {
     if let Some(n) = v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
-        r.name = cut(n, MAX_NAME).to_string();
+        r.name = cut(n, MAXIMUM_NAME_BYTES).to_string();
     }
     r.enable = v["enable"].as_bool().unwrap_or(false);
     r.mxl = v["mxl"].as_bool().unwrap_or(true);
@@ -992,7 +992,7 @@ pub(crate) fn seat_load(o: &Value) -> Seat {
     Seat {
         src: if ok { st(o, "src") } else { String::new() },
         src_name: if ok { st(o, "src_name") } else { String::new() },
-        name: cut(&st(o, "name"), MAX_NAME).to_string(),
+        name: cut(&st(o, "name"), MAXIMUM_NAME_BYTES).to_string(),
         group: if ok && !mxl { group } else { String::new() },
         port: port.unwrap_or(DEFAULT_PORT),
         sender: if ok { u32::from_str_radix(o["sender"].as_str().unwrap_or_default(), 16).ok() } else { None },
@@ -1024,18 +1024,18 @@ mod tests {
     use wbs_anc_wire::{tag, FIXED, FORMAT};
 
     /// Gives a chat line from BOB (sender 0xB0B), said at 13:45:07.870 UTC on 2026-12-14.
-    fn bob(seq: u32, text: &str) -> Msg {
-        Msg { sender: 0xB0B, seq, time_ms: 1_797_255_907_870, name: "BOB".into(), text: text.into() }
+    fn bob(seq: u32, text: &str) -> TimedRecord {
+        TimedRecord { sender: 0xB0B, sequence: seq, time_milliseconds: 1_797_255_907_870, name: "BOB".into(), text: text.into() }
     }
 
     #[test]
     fn a_line_is_metadata_fields_and_round_trips_with_utf8() {
-        let m = Msg { sender: 0xDEAD_BEEF, seq: 70_000, time_ms: 1_797_255_907_870, name: "ANTHONY".into(), text: "Café ☕ on air".into() };
+        let m = TimedRecord { sender: 0xDEAD_BEEF, sequence: 70_000, time_milliseconds: 1_797_255_907_870, name: "ANTHONY".into(), text: "Café ☕ on air".into() };
         let b = encode(&m);
         // The format byte, then each field as tag, length, value.
         assert_eq!(b[0], FORMAT);
         assert_eq!(&b[1..7], &[tag::SENDER, 4, 0xDE, 0xAD, 0xBE, 0xEF]);
-        assert_eq!(&b[7..13], &[tag::SEQ, 4, 0, 1, 0x11, 0x70]);
+        assert_eq!(&b[7..13], &[tag::SEQUENCE, 4, 0, 1, 0x11, 0x70]);
         assert_eq!(&b[13..15], &[tag::TIME, 8]);
         assert_eq!(u64::from_be_bytes(b[15..23].try_into().unwrap()), 1_797_255_907_870);
         assert_eq!(&b[23..25], &[tag::NAME, 7]);
@@ -1048,18 +1048,18 @@ mod tests {
     #[test]
     fn a_record_built_by_hand_decodes_and_bad_ones_do_not() {
         // Fields in another order and a tag that this reader does not know (9): it is skipped.
-        let mut b = vec![FORMAT, tag::NAME, 3, b'B', b'O', b'B', 9, 2, 0xAA, 0xBB, tag::SEQ, 4, 0, 0, 0, 5, tag::SENDER, 4, 0, 0, 0x0B, 0x0B];
+        let mut b = vec![FORMAT, tag::NAME, 3, b'B', b'O', b'B', 9, 2, 0xAA, 0xBB, tag::SEQUENCE, 4, 0, 0, 0, 5, tag::SENDER, 4, 0, 0, 0x0B, 0x0B];
         b.extend_from_slice(&[tag::TEXT, 2, b'H', b'I']);
-        assert_eq!(decode(&b), Some(Msg { sender: 0xB0B, seq: 5, time_ms: 0, name: "BOB".into(), text: "HI".into() }), "no TIME: 0");
+        assert_eq!(decode(&b), Some(TimedRecord { sender: 0xB0B, sequence: 5, time_milliseconds: 0, name: "BOB".into(), text: "HI".into() }), "no TIME: 0");
         // A presence record: no TEXT field.
         let p = encode(&bob(5, ""));
         assert_eq!(decode(&p).unwrap().text, "");
         assert_eq!(decode(&[]), None, "empty");
-        assert_eq!(decode(&[2, tag::SEQ, 4, 0, 0, 0, 1]), None, "another format");
-        assert_eq!(decode(&[FORMAT, tag::SEQ, 4, 0, 0, 0, 1]), None, "no SENDER");
+        assert_eq!(decode(&[2, tag::SEQUENCE, 4, 0, 0, 0, 1]), None, "another format");
+        assert_eq!(decode(&[FORMAT, tag::SEQUENCE, 4, 0, 0, 0, 1]), None, "no SENDER");
         assert_eq!(decode(&[FORMAT, tag::SENDER, 4, 0, 0, 0, 1]), None, "no SEQ");
-        assert_eq!(decode(&[FORMAT, tag::SENDER, 2, 0, 1, tag::SEQ, 4, 0, 0, 0, 1]), None, "a SENDER of 2 bytes");
-        assert_eq!(decode(&[FORMAT, tag::SENDER, 4, 0, 0, 0, 1, tag::SEQ, 4, 0, 0, 0, 1, tag::TEXT, 9, b'A']), None, "a field past the end");
+        assert_eq!(decode(&[FORMAT, tag::SENDER, 2, 0, 1, tag::SEQUENCE, 4, 0, 0, 0, 1]), None, "a SENDER of 2 bytes");
+        assert_eq!(decode(&[FORMAT, tag::SENDER, 4, 0, 0, 0, 1, tag::SEQUENCE, 4, 0, 0, 0, 1, tag::TEXT, 9, b'A']), None, "a field past the end");
         // Slice 1's plain UDW (seq, name length, name, text) is not a record.
         assert_eq!(decode(&[2, 1, 3, b'B', b'O', b'B', b'H', b'I']), None);
     }
@@ -1067,21 +1067,21 @@ mod tests {
     #[test]
     fn a_long_line_is_cut_to_255_bytes_on_a_character() {
         let long = "é".repeat(300);
-        let b = encode(&Msg { text: long.clone(), name: "ME".into(), ..bob(1, "") });
+        let b = encode(&TimedRecord { text: long.clone(), name: "ME".into(), ..bob(1, "") });
         assert_eq!(b.len(), 255, "the whole UDW fills 255 bytes, even");
         let m = decode(&b).unwrap();
         assert!(m.text.chars().all(|c| c == 'é'), "no character cut in half");
         assert_eq!(m.text.len(), 255 - FIXED - 2);
-        let b = encode(&Msg { name: "N".repeat(80), ..bob(1, "x") });
-        assert_eq!(decode(&b).unwrap().name.len(), MAX_NAME);
-        let b = encode(&Msg { name: "N".repeat(80), ..bob(1, &long) });
+        let b = encode(&TimedRecord { name: "N".repeat(80), ..bob(1, "x") });
+        assert_eq!(decode(&b).unwrap().name.len(), MAXIMUM_NAME_BYTES);
+        let b = encode(&TimedRecord { name: "N".repeat(80), ..bob(1, &long) });
         assert!(b.len() <= 255, "{} bytes", b.len());
         // Through the ANC packet and back: ST 291 carries all 255 bytes.
-        let p = st2110_40::payload(0, 0, &[AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&Msg { text: long, ..bob(7, "") }) }]);
+        let p = st2110_40::payload(0, 0, &[AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&TimedRecord { text: long, ..bob(7, "") }) }]);
         let back = st2110_40::parse_payload(&p).unwrap();
         assert!(back.packets[0].checksum_ok);
-        let m = decode(&back.packets[0].pkt.udw).unwrap();
-        assert_eq!((m.sender, m.seq, m.name.as_str()), (0xB0B, 7, "BOB"));
+        let m = decode(&back.packets[0].packet.udw).unwrap();
+        assert_eq!((m.sender, m.sequence, m.name.as_str()), (0xB0B, 7, "BOB"));
     }
 
     #[test]
@@ -1097,14 +1097,14 @@ mod tests {
         }
         assert!(hear(&mut s, 1, bob(6, "HI"), 1.2).is_some(), "the same text again is a new line");
         // Another person with the same sequence on the same address is not a repeat.
-        assert!(hear(&mut s, 1, Msg { sender: 0xA1A, name: "AL".into(), ..bob(6, "HI") }, 1.3).is_some());
+        assert!(hear(&mut s, 1, TimedRecord { sender: 0xA1A, name: "AL".into(), ..bob(6, "HI") }, 1.3).is_some());
         assert_eq!((s.lines, s.packets), (3, 13));
     }
 
     #[test]
     fn a_seat_with_a_sender_shows_only_that_persons_lines() {
         let mut s = Seat { sender: Some(0xB0B), ..Default::default() };
-        assert!(hear(&mut s, 0, Msg { sender: 0xA1A, name: "AL".into(), ..bob(1, "NOT FOR THIS SEAT") }, 1.0).is_none());
+        assert!(hear(&mut s, 0, TimedRecord { sender: 0xA1A, name: "AL".into(), ..bob(1, "NOT FOR THIS SEAT") }, 1.0).is_none());
         assert_eq!((s.packets, s.shown().as_str()), (0, ""), "the other person is not counted and does not name the seat");
         assert_eq!(hear(&mut s, 0, bob(2, "FOR THIS SEAT"), 1.0).unwrap().text, "FOR THIS SEAT");
     }

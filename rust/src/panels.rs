@@ -30,7 +30,7 @@ use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use wbs_anc_wire::dest::Mark;
+use wbs_anc_wire::destination::Mark;
 use wbs_anc_wire::{decode, grain_packets};
 use wbs_plugin::services;
 
@@ -427,7 +427,7 @@ pub(crate) fn panels_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wbs_anc_wire::{encode, Msg};
+    use wbs_anc_wire::{encode, TimedRecord};
 
     const A: (Ipv4Addr, u16) = (Ipv4Addr::new(239, 40, 9, 2), 5040);
 
@@ -438,7 +438,7 @@ mod tests {
         b
     }
     fn said(name: &str, seq: u32, text: &str) -> Vec<u8> {
-        rtp(CHAT_SDID, encode(&Msg { sender: 0xB0B, seq, time_ms: 1_797_255_907_870, name: name.into(), text: text.into() }))
+        rtp(CHAT_SDID, encode(&TimedRecord { sender: 0xB0B, sequence: seq, time_milliseconds: 1_797_255_907_870, name: name.into(), text: text.into() }))
     }
     fn on(a: (Ipv4Addr, u16)) -> Panel {
         Panel::new(Seat::at(a.0, a.1))
