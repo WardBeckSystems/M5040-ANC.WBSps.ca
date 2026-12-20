@@ -29,6 +29,7 @@ impl Plugin for CaptionsPlugin {
 pub fn plug() {
     wbs_plugin::register(&CaptionsPlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::shape::declare(&APP);
     wbs_plugin::params::declare(params());
     // A transmitter that is on works with no page open (SEND); else the captioner sleeps with the Tap.
     wbs_common::demand::provide("captions", crate::sending);
@@ -84,5 +85,26 @@ mod tests {
         assert!(super::hop(AUDIO_FLOW).unwrap().idle, "ENABLE off: idle");
         set(CaptionsPost { src: Some(String::new()), ..Default::default() });
         assert!(super::hop(AUDIO_FLOW).unwrap().inputs.is_empty(), "the INPUT taken: no input");
+    }
+}
+
+/// The M5040C, as it declares itself (plugin/src/shape.rs): its one flow, the audio that it hears.
+///
+/// Why: each application that makes MXL flows declares its name, model and domain (the SDP contract).
+static APP: wbs_plugin::shape::App = wbs_plugin::shape::App {
+    name: "CAPTIONS",
+    model: "M5040C",
+    domain: wbs_plugin::shape::Domain::Processing,
+    flows: &[crate::AUDIO_FLOW],
+};
+
+#[cfg(test)]
+mod shape_tests {
+    /// Its flows are known by its application.
+    #[test]
+    fn it_declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        let a = wbs_plugin::shape::app_of(crate::AUDIO_FLOW).expect("the M5040C's audio");
+        assert_eq!((a.name, a.domain), ("CAPTIONS", wbs_plugin::shape::Domain::Processing));
     }
 }
