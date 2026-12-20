@@ -107,16 +107,16 @@ impl Panel {
         let (kind, from, text) = self.shown(now);
         let at = self.data.heard_at();
         let mut reply = json!({
-            "addr": self.seat.addr(), "src": self.seat.src, "src_name": self.seat.src_name, "group": self.seat.group, "port": self.seat.port,
+            "addr": self.seat.address(), "src": self.seat.source, "src_name": self.seat.source_name, "group": self.seat.group, "port": self.seat.port,
             "kind": kind, "from": from, "text": text, "error": self.seat.error,
             // The stream is there (a packet in the last CARRIED seconds).
             "live": at > 0.0 && now - at < CARRIED,
         });
         if all {
             reply["id"] = json!(id(panel_index));
-            reply["sender"] = json!(chat::hex(sender(panel_index)));
+            reply["sender"] = json!(chat::sender_hexadecimal(sender(panel_index)));
             reply["lines"] = self.lines.iter().map(Line::json).collect();
-            reply["people"] = self.people.iter().map(|(sender, (name, _))| json!({"sender": chat::hex(*sender), "name": name})).collect();
+            reply["people"] = self.people.iter().map(|(sender, (name, _))| json!({"sender": chat::sender_hexadecimal(*sender), "name": name})).collect();
         }
         reply
     }
@@ -154,7 +154,7 @@ static LOG: Mutex<VecDeque<Line>> = Mutex::new(VecDeque::new());
 
 /// Adds a line to a log if it is not there (the last KEEP_ALL). Why: a line for the room comes to all sixteen.
 fn log_add(log: &mut VecDeque<Line>, line: &Line) {
-    if log.iter().any(|kept| (kept.sender, kept.seq) == (line.sender, line.seq)) {
+    if log.iter().any(|kept| (kept.sender, kept.sequence) == (line.sender, line.sequence)) {
         return;
     }
     log.push_back(line.clone());
@@ -168,7 +168,7 @@ fn log_add(log: &mut VecDeque<Line>, line: &Line) {
 fn log_json() -> Value {
     let (room_on, room_lines) = chat::heard_lines();
     let subs: Vec<Value> = lock(panels()).iter().enumerate().map(|(panel_index, panel)| {
-        json!({"id": id(panel_index), "addr": panel.seat.addr(), "connected": panel.seat.taken() && panel.seat.error.is_empty(), "error": panel.seat.error})
+        json!({"id": id(panel_index), "addr": panel.seat.address(), "connected": panel.seat.taken() && panel.seat.error.is_empty(), "error": panel.seat.error})
     }).collect();
     let mut all = lock(&LOG).clone();
     room_lines.iter().for_each(|line| log_add(&mut all, line));
@@ -229,7 +229,7 @@ pub(crate) fn post(body: &Map<String, Value>) -> Result<(), String> {
             let who = who.as_ref().and_then(Value::as_str).map(str::trim).filter(|candidate| !candidate.is_empty()).map_or_else(|| name(panel_index), String::from);
             // It goes where the voice goes: the `to` given, else whom the panel talks to now. A room of another Tap has
             // other ids: there a reply is for the room.
-            let home = lock(panels())[panel_index].net().is_none_or(|address| address == (chat::dest(), DEFAULT_PORT));
+            let home = lock(panels())[panel_index].net().is_none_or(|address| address == (chat::destination(), DEFAULT_PORT));
             let to = match fields.get("to") {
                 _ if !home => Vec::new(),
                 Some(targets) => direct::ids(targets),
@@ -238,9 +238,9 @@ pub(crate) fn post(body: &Map<String, Value>) -> Result<(), String> {
             let (line, udw) = chat::reply(sender(panel_index), &who, text, &Mark { to, spoken: false });
             let mut all_panels = lock(panels());
             // Its own line comes back from the wire: it is in the history already.
-            all_panels[panel_index].seat.seen.push_back((line.sender, line.seq));
+            all_panels[panel_index].seat.seen.push_back((line.sender, line.sequence));
             all_panels[panel_index].keep(line);
-            if let Some((group, port)) = all_panels[panel_index].net().filter(|address| *address != (chat::dest(), DEFAULT_PORT) && !wbs_common::dry_run()) {
+            if let Some((group, port)) = all_panels[panel_index].net().filter(|address| *address != (chat::destination(), DEFAULT_PORT) && !wbs_common::dry_run()) {
                 lock(&OUTBOX).push((SocketAddrV4::new(group, port), udw, REPEATS));
             }
         }
@@ -254,7 +254,7 @@ pub(crate) fn own(id: &str, line: Line) {
     let Ok(panel_index) = index(id) else { return };
     let mut all_panels = lock(panels());
     all_panels[panel_index].voice = line.sender;
-    let key = (line.sender, line.seq);
+    let key = (line.sender, line.sequence);
     if !all_panels[panel_index].seat.seen.contains(&key) {
         all_panels[panel_index].seat.seen.push_back(key);
         all_panels[panel_index].keep(line);
@@ -279,7 +279,7 @@ pub(crate) fn load_json(saved: &Value) {
             continue;
         }
         let mut seat = seat_load(saved_panel);
-        if seat.src == OWN {
+        if seat.source == OWN {
             let keep = seat.sender;
             seat = Seat::own();
             seat.sender = keep;
@@ -299,9 +299,9 @@ pub(crate) fn devices() -> Vec<wbs_plugin::Device> {
             label: format!("{} ANC", name(panel_index)),
             kind: "anc-receiver".into(),
             on: panel.seat.taken(),
-            reads: if panel.seat.taken() { vec![panel.seat.addr()] } else { Vec::new() },
+            reads: if panel.seat.taken() { vec![panel.seat.address()] } else { Vec::new() },
             endpoints: vec![format!("/api/anc/panels#{}", id(panel_index))],
-            extra: json!({"group": panel.seat.group, "port": panel.seat.port, "src": panel.seat.src, "sap": panel.seat.src_name, "error": panel.seat.error}),
+            extra: json!({"group": panel.seat.group, "port": panel.seat.port, "src": panel.seat.source, "sap": panel.seat.source_name, "error": panel.seat.error}),
             ..Default::default()
         })
         .collect()
@@ -463,7 +463,7 @@ mod tests {
     fn my_own_voice_does_not_cover_what_others_say() {
         let mut panel = on(ADDRESS);
         panel.voice = 7;
-        let line = |sender, text: &str, spoken| Line { at: 100.0, tc: String::new(), heard: 100.0, seat: 1, sender, name: "X".into(), text: text.into(), seq: 1, mark: Mark { to: vec!["stn1".into()], spoken } };
+        let line = |sender, text: &str, spoken| Line { at: 100.0, timecode: String::new(), heard: 100.0, seat: 1, sender, name: "X".into(), text: text.into(), sequence: 1, mark: Mark { to: vec!["stn1".into()], spoken } };
         panel.keep(line(9, "ARE YOU READY", true));
         panel.keep(line(7, "yes we are", true));
         assert_eq!(panel.shown(101.0).2, "ARE YOU READY");
@@ -492,12 +492,12 @@ mod tests {
 
     #[test]
     fn the_log_has_each_line_of_every_panel_one_time() {
-        let line = |sender, sequence| Line { at: 100.0, tc: String::new(), heard: 100.0, seat: 1, sender, name: "X".into(), text: "GO".into(), seq: sequence, mark: Mark::default() };
+        let line = |sender, sequence| Line { at: 100.0, timecode: String::new(), heard: 100.0, seat: 1, sender, name: "X".into(), text: "GO".into(), sequence, mark: Mark::default() };
         let mut log = VecDeque::new();
         for (sender, sequence) in [(1, 1), (1, 1), (2, 1), (1, 2)] {
             log_add(&mut log, &line(sender, sequence));
         }
-        assert_eq!(log.iter().map(|line| (line.sender, line.seq)).collect::<Vec<_>>(), [(1, 1), (2, 1), (1, 2)]);
+        assert_eq!(log.iter().map(|line| (line.sender, line.sequence)).collect::<Vec<_>>(), [(1, 1), (2, 1), (1, 2)]);
         (0..300).for_each(|number| log_add(&mut log, &line(9, number)));
         assert_eq!(log.len(), KEEP_ALL);
     }
@@ -511,7 +511,7 @@ mod tests {
         let reply = json("all").unwrap();
         assert_eq!(reply["of"], 2 * EACH);
         assert_eq!(reply["subscriptions"][15]["id"], "pnl8");
-        assert!(lock(&LOG).iter().any(|line| line.name == "LOG TEST" && line.seq == 77_001));
+        assert!(lock(&LOG).iter().any(|line| line.name == "LOG TEST" && line.sequence == 77_001));
     }
 
     #[test]
