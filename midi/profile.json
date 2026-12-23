@@ -1,0 +1,198 @@
+{
+  "midi_ci_version": 2,
+  "status": "draft",
+  "profile_messages": {
+    "20": "Profile Inquiry",
+    "21": "Reply to Profile Inquiry",
+    "22": "Set Profile On",
+    "23": "Set Profile Off",
+    "24": "Profile Enabled Report",
+    "25": "Profile Disabled Report"
+  },
+  "models": [
+    "M5040C",
+    "M5040G",
+    "M5040R",
+    "M5040T",
+    "M5041B",
+    "M5041P",
+    "M5041R",
+    "M5041S",
+    "M5041T"
+  ],
+  "names": [
+    "ANC Generator",
+    "ANC Receiver",
+    "ANC Chat",
+    "ANC Closed Captioner",
+    "SCTE Splice",
+    "SCTE Signal",
+    "SCTE Programme",
+    "SCTE Breaks",
+    "SCTE Receiver"
+  ],
+  "devices": [
+    {
+      "plugin": "anc",
+      "bucket": "MOIP",
+      "bucket_identifier": 16,
+      "profile_identifier": [
+        "7D",
+        "00",
+        "00",
+        "10",
+        "01"
+      ],
+      "resources": [
+        "ResourceList",
+        "DeviceInfo",
+        "State"
+      ],
+      "parameters": [
+        {
+          "path": "anc/chat/enable",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/chat/line",
+          "kind": "text"
+        },
+        {
+          "path": "anc/chat/mxl",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/chat/name",
+          "kind": "text"
+        },
+        {
+          "path": "anc/gen/art",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/gen/caption",
+          "kind": "text"
+        },
+        {
+          "path": "anc/gen/enable",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/gen/meta",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/gen/meters",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/gen/text",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl1/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl2/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl3/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl4/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl5/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl6/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl7/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/pnl8/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn1/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn2/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn3/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn4/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn5/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn6/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn7/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/panel/stn8/source",
+          "kind": "text"
+        },
+        {
+          "path": "anc/rx/enable",
+          "kind": "bool"
+        },
+        {
+          "path": "anc/rx/src",
+          "kind": "text"
+        }
+      ]
+    },
+    {
+      "plugin": "captions",
+      "bucket": "MXL",
+      "bucket_identifier": 17,
+      "profile_identifier": [
+        "7D",
+        "00",
+        "00",
+        "11",
+        "01"
+      ],
+      "resources": [
+        "ResourceList",
+        "DeviceInfo",
+        "State"
+      ],
+      "parameters": [
+        {
+          "path": "captions/enable",
+          "kind": "bool"
+        },
+        {
+          "path": "captions/send",
+          "kind": "bool"
+        },
+        {
+          "path": "captions/src",
+          "kind": "text"
+        }
+      ]
+    }
+  ]
+}
