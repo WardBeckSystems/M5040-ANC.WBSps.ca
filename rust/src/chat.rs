@@ -774,7 +774,6 @@ fn mxl_read_in(room: &Mutex<Room>, sdk: &dyn services::MxlSdk) -> Vec<Line> {
                 }
                 Err(error) => chat_room.seats[seat_index].error = error,
             }
-            let mut lines = lines;
             lines.retain(|line| chat_room.keep(line.clone()));
             lines
         };
