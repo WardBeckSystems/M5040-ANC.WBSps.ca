@@ -37,7 +37,7 @@ pub mod operation {
     pub const INSERT_SEGMENTATION_DESCRIPTOR: u16 = 0x010B;
 }
 
-/// What a splice_insert does (SCTE 104 table 8-?, splice_insert_type).
+/// What a splice_insert does (SCTE 104, splice_insert_type).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpliceType {
     StartNormal = 1,
@@ -286,7 +286,7 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
     let mut reader = Reader { bytes: data, position: 0 };
     let result = (|| -> Result<Option<Operation>, DecodeError> {
         Ok(match operation_identifier {
-            operation::SPLICE_REQUEST if data.len() == 15 => Some(Operation::SpliceInsert(SpliceInsert {
+            operation::SPLICE_REQUEST if data.len() == 14 => Some(Operation::SpliceInsert(SpliceInsert {
                 splice_type: reader.byte()?,
                 event_identifier: reader.double_word()?,
                 unique_program_identifier: reader.word()?,
@@ -440,12 +440,12 @@ mod tests {
     #[test]
     fn a_splice_insert_is_the_documented_bytes() {
         let bytes = encode(&Message::of(9, Operation::SpliceInsert(cue_out())));
-        // reserved, size 0x0024 (36), protocol 0, system 0, number 9, pid index 0, SCTE 35 version 0, no time, one operation
-        assert_eq!(&bytes[..13], &[0xFF, 0xFF, 0x00, 0x24, 0, 0, 9, 0, 0, 0, 0, 0, 1]);
-        // splice_request_data: 0x0101, 15 data bytes: type 1, event 0x1234, program 7, pre-roll 4000, duration 300, avail 1 of 2, auto-return
-        assert_eq!(&bytes[13..19], &[0x01, 0x01, 0x00, 0x0F, 1, 0x00]);
-        assert_eq!(&bytes[19..], &[0x00, 0x12, 0x34, 0x00, 0x07, 0x0F, 0xA0, 0x01, 0x2C, 1, 2, 1]);
-        assert_eq!(bytes.len(), 0x24);
+        // reserved, size 0x001E (30), protocol 0, system 0, number 9, pid index 0, SCTE 35 version 0, no time, one operation
+        assert_eq!(&bytes[..12], &[0xFF, 0xFF, 0x00, 0x1E, 0, 0, 9, 0, 0, 0, 0, 1]);
+        // splice_request_data: 0x0101, 14 data bytes: type 1, event 0x1234, program 7, pre-roll 4000, duration 300, avail 1 of 2, auto-return
+        assert_eq!(&bytes[12..18], &[0x01, 0x01, 0x00, 0x0E, 1, 0x00]);
+        assert_eq!(&bytes[18..], &[0x00, 0x12, 0x34, 0x00, 0x07, 0x0F, 0xA0, 0x01, 0x2C, 1, 2, 1]);
+        assert_eq!(bytes.len(), 0x1E);
     }
 
     #[test]
@@ -456,7 +456,7 @@ mod tests {
         };
         let message = Message {
             protocol_version: 0, automation_system_index: 2, message_number: 200, splice_pid_index: 0x0102, scte35_protocol_version: 0,
-            timestamp: Timestamp::Utc { seconds: 1_797_000_000, microseconds: 250_000 },
+            timestamp: Timestamp::Utc { seconds: 1_797_000_000, microseconds: 25_000 },
             operations: vec![Operation::SpliceInsert(cue_out()), Operation::SpliceNull, Operation::TimeSignal { pre_roll_milliseconds: 5000 }, Operation::Segmentation(segmentation), Operation::Unknown { operation_identifier: 0x0800, data: vec![1, 2, 3] }],
         };
         let bytes = encode(&message);
@@ -478,7 +478,7 @@ mod tests {
         single[1] = 0x01;
         assert_eq!(decode(&single), Err(DecodeError::SingleOperation(0x0101)));
         let mut bad_time = encode(&Message::of(1, Operation::SpliceNull));
-        bad_time[11] = 9;
+        bad_time[10] = 9;
         assert_eq!(decode(&bad_time), Err(DecodeError::TimeType(9)));
         let whole = encode(&Message::of(1, Operation::SpliceInsert(cue_out())));
         assert_eq!(decode(&whole[..whole.len() - 4]), Err(DecodeError::Truncated));
@@ -488,13 +488,13 @@ mod tests {
     fn a_wrong_length_keeps_the_operation_as_bytes() {
         let mut message = Message::of(1, Operation::SpliceInsert(cue_out()));
         let mut bytes = encode(&message);
-        // cut one data byte out of the splice_insert: length 14
+        // cut one data byte out of the splice_insert: length 13
         bytes.pop();
-        bytes[16 - 1 + 1] = 14;
+        bytes[15] = 13;
         let size = bytes.len() as u16;
         bytes[2..4].copy_from_slice(&size.to_be_bytes());
         message = decode(&bytes).unwrap().0;
-        assert!(matches!(message.operations[0], Operation::Unknown { operation_identifier: operation::SPLICE_REQUEST, .. }));
+        assert!(matches!(message.operations[0], Operation::Unknown { operation_identifier: operation::SPLICE_REQUEST, .. }), "{:?}", message.operations);
     }
 
     #[test]
