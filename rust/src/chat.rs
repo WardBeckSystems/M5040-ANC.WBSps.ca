@@ -327,12 +327,18 @@ impl Room {
         format!("{}:{DEFAULT_PORT}/{}", chat_group(), sender_hexadecimal(self.sender))
     }
 
-    /// Keeps a line in memory (the last 200). Why: the face shows the last lines.
-    fn keep(&mut self, line: Line) {
+    /// Keeps a line in memory (the last 200) and gives true, or gives false for a line that the room has already (the
+    /// same sender and sequence: my own line heard back, or one talker on two seats). Why: the face shows each line
+    /// once, and only a kept line is logged.
+    fn keep(&mut self, line: Line) -> bool {
+        if self.lines.iter().any(|kept| kept.sender == line.sender && kept.sequence == line.sequence) {
+            return false;
+        }
         self.lines.push_back(line);
         while self.lines.len() > KEEP {
             self.lines.pop_front();
         }
+        true
     }
 }
 
@@ -768,9 +774,8 @@ fn mxl_read_in(room: &Mutex<Room>, sdk: &dyn services::MxlSdk) -> Vec<Line> {
                 }
                 Err(error) => chat_room.seats[seat_index].error = error,
             }
-            for line in &lines {
-                chat_room.keep(line.clone());
-            }
+            let mut lines = lines;
+            lines.retain(|line| chat_room.keep(line.clone()));
             lines
         };
         all.extend(new);
@@ -844,10 +849,8 @@ pub(crate) fn chat_loop() {
                 }
                 let new = {
                     let mut chat_room = lock(room());
-                    let lines = hear_all(&packets, &mut chat_room.seats[seat_index], seat_index, now);
-                    for line in &lines {
-                        chat_room.keep(line.clone());
-                    }
+                    let mut lines = hear_all(&packets, &mut chat_room.seats[seat_index], seat_index, now);
+                    lines.retain(|line| chat_room.keep(line.clone()));
                     lines
                 };
                 new.iter().for_each(record);
@@ -1082,6 +1085,21 @@ mod tests {
         assert!(back.packets[0].checksum_ok);
         let record = decode(&back.packets[0].packet.udw).unwrap();
         assert_eq!((record.sender, record.sequence, record.name.as_str()), (0xB0B, 7, "BOB"));
+    }
+
+    #[test]
+    fn a_line_heard_on_two_seats_is_kept_once() {
+        let mut chat_room = Room::new("ME".into());
+        let (mut first, mut second) = (Seat::default(), Seat::default());
+        let line = hear(&mut first, 0, bob(5, "HI"), 1.0).unwrap();
+        assert!(chat_room.keep(line));
+        let again = hear(&mut second, 1, bob(5, "HI"), 1.1).unwrap();
+        assert!(!chat_room.keep(again), "the same line on another seat");
+        assert_eq!((second.lines, second.last_line.as_str()), (1, "HI"), "its row still shows it");
+        let said = chat_room.say("MINE");
+        assert!(chat_room.keep(said.clone()));
+        assert!(!chat_room.keep(Line { seat: 1, ..said }), "my own line heard back");
+        assert_eq!(chat_room.lines.len(), 2);
     }
 
     #[test]
