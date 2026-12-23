@@ -11,6 +11,7 @@
 
 /// Whom a line is for, and if it was spoken.
 pub mod destination;
+pub mod scte104;
 /// What a captioner has to send, 25 times a second.
 pub mod queue;
 /// The RFC 8331 writer and reader, ATC timecode and the CDP.
