@@ -12,6 +12,8 @@
 //! - store.rs: the settings in anc.json.
 //! - st2110_40.rs: the RFC 8331 writer and reader, ATC (Ancillary Time Code) and CDP (Caption Distribution Packet).
 //! - art.rs: the moving ASCII (American Standard Code for Information Interchange) art of the ART key.
+//! - scte.rs: the SCTE (Society of Cable Telecommunications Engineers) bucket: the generators of SCTE 104 triggers (M5041S, M5041T, M5041B) and the
+//!   receiver M5041R that judges them (/api/scte).
 //! - plugin.rs: the plugin that connects the crate to the Tap host.
 //!
 //! M5040G, the generator, sends one RTP (Real-time Transport Protocol) packet for each TC100 frame, 100 packets a second. The packets use RFC 8331,
@@ -58,6 +60,7 @@ mod generator;
 mod panels;
 pub mod plugin;
 mod receiver;
+mod scte;
 mod store;
 
 pub use chat::chat_group;
@@ -66,6 +69,7 @@ pub use wbs_anc_wire::{st2110_40, DEFAULT_PORT, FPS};
 use wbs_anc_wire::PT;
 pub use generator::{generator_sdp, tc100};
 pub use plugin::plug;
+pub use scte::{post as scte_post, scte_group, status as scte_status, would_start as scte_would_start};
 pub use receiver::{sdp_destination, sdp_fps};
 
 use serde_json::{json, Map, Value};
@@ -137,6 +141,7 @@ pub fn status() -> Value {
 pub fn devices() -> Vec<wbs_plugin::Device> {
     let mut devices = vec![generator::device(), receiver::device(), chat::device()];
     devices.extend(panels::devices());
+    devices.extend(scte::devices());
     devices
 }
 
@@ -146,6 +151,7 @@ pub fn devices() -> Vec<wbs_plugin::Device> {
 pub fn announce() {
     generator::announce();
     chat::announce();
+    scte::announce();
 }
 
 /// Tells if this POST /api/anc body starts a sender: the generator on (`gen.enable: true`), the chat room on
@@ -196,6 +202,7 @@ pub fn start() {
     let _ = std::thread::Builder::new().name("anc-rx".into()).spawn(receiver::receiver_loop);
     let _ = std::thread::Builder::new().name("anc-chat".into()).spawn(chat::chat_loop);
     let _ = std::thread::Builder::new().name("anc-panels".into()).spawn(panels::panels_loop);
+    let _ = std::thread::Builder::new().name("scte".into()).spawn(scte::scte_loop);
     let _ = std::thread::Builder::new().name("anc-song".into()).spawn(generator::song_loop);
     // Announce again each 30 seconds: Discovery waits some time before it announces anything.
     let _ = std::thread::Builder::new().name("anc-sap".into()).spawn(|| loop {

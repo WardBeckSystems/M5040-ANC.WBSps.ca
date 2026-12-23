@@ -2,17 +2,17 @@
 //! SCTE (Society of Cable Telecommunications Engineers) 104 messages in ST 291 ancillary packets: the automation
 //! system's order to a splicer ("cue out", "cue in", a time signal with a segmentation descriptor).
 //!
-//! Why: the SCTE bucket of the XTM (user, 2026-12-22: "a new bucket that handles SCTE triggers, a receiver to test things
+//! Why: the SCTE bucket of the XTM (Ward-Beck XTM console) (user, 2026-12-22: "a new bucket that handles SCTE triggers, a receiver to test things
 //! and validate and also a few generators"). The generators write these messages and the receiver reads and judges them.
 //!
-//! The packet: DID 0x41, SDID 0x07 (ST 2010, "SCTE 104 over ST 291"), the user data words are one SCTE 104
+//! The packet: DID (Data Identifier) 0x41, SDID (Secondary Data Identifier) 0x07 (ST 2010, "SCTE 104 over ST 291"), the user data words are one SCTE 104
 //! multiple_operation_message:
 //!
 //! ```text
 //! reserved 0xFFFF (16)  message_size (16, the whole message)  protocol_version (8, 0)  automation_system_index (8)
-//! message_number (8)  splice_pid_index (16)  scte35_protocol_version (8)  timestamp  operation_count (8)  operations
-//! timestamp: time_type (8): 0 none | 1 UTC: seconds (32), microseconds (16) | 2 VITC: hours, minutes, seconds, frames (4 x 8)
-//!            | 3 GPI: number (8), edge (8)
+//! message_number (8)  splice_process_identifier_index (16)  scte35_protocol_version (8)  timestamp  operation_count (8)  operations
+//! timestamp: time_type (8): 0 none | 1 UTC (Coordinated Universal Time): seconds (32), microseconds (16) | 2 VITC: hours, minutes, seconds, frames (4 x 8)
+//!            | 3 GPI (General Purpose Interface): number (8), edge (8)
 //! operation: operation_identifier (16), data_length (16), data
 //! ```
 //!
@@ -20,13 +20,13 @@
 //! time_signal_request_data 0x0104 and insert_segmentation_descriptor_request_data 0x010B. Any other is kept as bytes.
 //! The layout follows ANSI/SCTE 104 2012 (no sub-segment fields); a receiver of a newer sender reads the same bytes.
 
-/// The data identifier of an SCTE 104 ANC packet. Why: the receiver picks these packets out of the stream.
+/// The data identifier of an SCTE 104 ANC (Ancillary data) packet. Why: the receiver picks these packets out of the stream.
 pub const DID: u8 = 0x41;
 /// The secondary data identifier of an SCTE 104 ANC packet.
 pub const SDID: u8 = 0x07;
 /// The reserved word that begins a multiple_operation_message. Why: a single_operation_message begins with an operation identifier.
 pub const MULTIPLE_OPERATION: u16 = 0xFFFF;
-/// The fixed bytes before the operations: reserved, size, protocol, system, number, pid index, SCTE 35 version, time type, operation count.
+/// The fixed bytes before the operations: reserved, size, protocol, system, number, process identifier index, SCTE 35 version, time type, operation count.
 const FIXED_BYTES: usize = 2 + 2 + 1 + 1 + 1 + 2 + 1 + 1 + 1;
 
 /// The operation identifiers. Why: the generators write them and the receiver names them.
@@ -90,7 +90,7 @@ pub struct SpliceInsert {
     pub event_identifier: u32,
     pub unique_program_identifier: u16,
     /// How long before the splice the order is sent, in milliseconds (a splicer needs 4000 to 8000 for a normal splice).
-    pub pre_roll_milliseconds: u16,
+    pub lead_time_milliseconds: u16,
     /// The length of the break in tenths of a second (0 = not told).
     pub break_duration_tenths: u16,
     pub available_number: u8,
@@ -127,7 +127,7 @@ pub enum Operation {
     /// A heartbeat that the splicer answers with a splice_null.
     SpliceNull,
     /// A time_signal: the pre-roll in milliseconds (it does nothing without a segmentation descriptor beside it).
-    TimeSignal { pre_roll_milliseconds: u16 },
+    TimeSignal { lead_time_milliseconds: u16 },
     Segmentation(Segmentation),
     /// An operation that this file does not read: its identifier and its data.
     Unknown { operation_identifier: u16, data: Vec<u8> },
@@ -148,7 +148,7 @@ pub struct Message {
     pub protocol_version: u8,
     pub automation_system_index: u8,
     pub message_number: u8,
-    pub splice_pid_index: u16,
+    pub splice_process_identifier_index: u16,
     pub scte35_protocol_version: u8,
     pub timestamp: Timestamp,
     pub operations: Vec<Operation>,
@@ -157,7 +157,7 @@ pub struct Message {
 impl Message {
     /// Gives a message of one operation, protocol 0, no timestamp. Why: the generators send one order at a time.
     pub fn of(message_number: u8, operation: Operation) -> Message {
-        Message { protocol_version: 0, automation_system_index: 0, message_number, splice_pid_index: 0, scte35_protocol_version: 0, timestamp: Timestamp::None, operations: vec![operation] }
+        Message { protocol_version: 0, automation_system_index: 0, message_number, splice_process_identifier_index: 0, scte35_protocol_version: 0, timestamp: Timestamp::None, operations: vec![operation] }
     }
 }
 
@@ -192,13 +192,13 @@ fn operation_data(operation: &Operation) -> (u16, Vec<u8>) {
             let mut data = vec![splice.splice_type];
             data.extend_from_slice(&splice.event_identifier.to_be_bytes());
             data.extend_from_slice(&splice.unique_program_identifier.to_be_bytes());
-            data.extend_from_slice(&splice.pre_roll_milliseconds.to_be_bytes());
+            data.extend_from_slice(&splice.lead_time_milliseconds.to_be_bytes());
             data.extend_from_slice(&splice.break_duration_tenths.to_be_bytes());
             data.extend_from_slice(&[splice.available_number, splice.availables_expected, splice.auto_return as u8]);
             (operation::SPLICE_REQUEST, data)
         }
         Operation::SpliceNull => (operation::SPLICE_NULL, Vec::new()),
-        Operation::TimeSignal { pre_roll_milliseconds } => (operation::TIME_SIGNAL, pre_roll_milliseconds.to_be_bytes().to_vec()),
+        Operation::TimeSignal { lead_time_milliseconds } => (operation::TIME_SIGNAL, lead_time_milliseconds.to_be_bytes().to_vec()),
         Operation::Segmentation(segmentation) => {
             let mut data = segmentation.event_identifier.to_be_bytes().to_vec();
             data.push(segmentation.cancel as u8);
@@ -229,7 +229,7 @@ pub fn encode(message: &Message) -> Vec<u8> {
     bytes.extend_from_slice(&MULTIPLE_OPERATION.to_be_bytes());
     bytes.extend_from_slice(&[0, 0]); // message_size, written at the end
     bytes.extend_from_slice(&[message.protocol_version, message.automation_system_index, message.message_number]);
-    bytes.extend_from_slice(&message.splice_pid_index.to_be_bytes());
+    bytes.extend_from_slice(&message.splice_process_identifier_index.to_be_bytes());
     bytes.push(message.scte35_protocol_version);
     match message.timestamp {
         Timestamp::None => bytes.push(0),
@@ -290,14 +290,14 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
                 splice_type: reader.byte()?,
                 event_identifier: reader.double_word()?,
                 unique_program_identifier: reader.word()?,
-                pre_roll_milliseconds: reader.word()?,
+                lead_time_milliseconds: reader.word()?,
                 break_duration_tenths: reader.word()?,
                 available_number: reader.byte()?,
                 availables_expected: reader.byte()?,
                 auto_return: reader.byte()? != 0,
             })),
             operation::SPLICE_NULL if data.is_empty() => Some(Operation::SpliceNull),
-            operation::TIME_SIGNAL if data.len() == 2 => Some(Operation::TimeSignal { pre_roll_milliseconds: reader.word()? }),
+            operation::TIME_SIGNAL if data.len() == 2 => Some(Operation::TimeSignal { lead_time_milliseconds: reader.word()? }),
             operation::INSERT_SEGMENTATION_DESCRIPTOR if data.len() >= 12 => {
                 let event_identifier = reader.double_word()?;
                 let cancel = reader.byte()? != 0;
@@ -347,7 +347,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError> {
     let protocol_version = reader.byte()?;
     let automation_system_index = reader.byte()?;
     let message_number = reader.byte()?;
-    let splice_pid_index = reader.word()?;
+    let splice_process_identifier_index = reader.word()?;
     let scte35_protocol_version = reader.byte()?;
     let timestamp = match reader.byte()? {
         0 => Timestamp::None,
@@ -364,7 +364,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError> {
         let data = reader.take(data_length)?;
         operations.push(read_operation(operation_identifier, data));
     }
-    Ok((Message { protocol_version, automation_system_index, message_number, splice_pid_index, scte35_protocol_version, timestamp, operations }, message_size))
+    Ok((Message { protocol_version, automation_system_index, message_number, splice_process_identifier_index, scte35_protocol_version, timestamp, operations }, message_size))
 }
 
 /// Gives the name of a segmentation_type_id (SCTE 35 table 22), or "" when it is not one.
@@ -434,13 +434,13 @@ mod tests {
     use super::*;
 
     fn cue_out() -> SpliceInsert {
-        SpliceInsert { splice_type: 1, event_identifier: 0x0000_1234, unique_program_identifier: 7, pre_roll_milliseconds: 4000, break_duration_tenths: 300, available_number: 1, availables_expected: 2, auto_return: true }
+        SpliceInsert { splice_type: 1, event_identifier: 0x0000_1234, unique_program_identifier: 7, lead_time_milliseconds: 4000, break_duration_tenths: 300, available_number: 1, availables_expected: 2, auto_return: true }
     }
 
     #[test]
     fn a_splice_insert_is_the_documented_bytes() {
         let bytes = encode(&Message::of(9, Operation::SpliceInsert(cue_out())));
-        // reserved, size 0x001E (30), protocol 0, system 0, number 9, pid index 0, SCTE 35 version 0, no time, one operation
+        // reserved, size 0x001E (30), protocol 0, system 0, number 9, process identifier index 0, SCTE 35 version 0, no time, one operation
         assert_eq!(&bytes[..12], &[0xFF, 0xFF, 0x00, 0x1E, 0, 0, 9, 0, 0, 0, 0, 1]);
         // splice_request_data: 0x0101, 14 data bytes: type 1, event 0x1234, program 7, pre-roll 4000, duration 300, avail 1 of 2, auto-return
         assert_eq!(&bytes[12..18], &[0x01, 0x01, 0x00, 0x0E, 1, 0x00]);
@@ -455,9 +455,9 @@ mod tests {
             duration_extension_frames: 0, delivery_not_restricted: true, web_delivery_allowed: true, no_regional_blackout: true, archive_allowed: true, device_restrictions: 3,
         };
         let message = Message {
-            protocol_version: 0, automation_system_index: 2, message_number: 200, splice_pid_index: 0x0102, scte35_protocol_version: 0,
+            protocol_version: 0, automation_system_index: 2, message_number: 200, splice_process_identifier_index: 0x0102, scte35_protocol_version: 0,
             timestamp: Timestamp::Utc { seconds: 1_797_000_000, microseconds: 25_000 },
-            operations: vec![Operation::SpliceInsert(cue_out()), Operation::SpliceNull, Operation::TimeSignal { pre_roll_milliseconds: 5000 }, Operation::Segmentation(segmentation), Operation::Unknown { operation_identifier: 0x0800, data: vec![1, 2, 3] }],
+            operations: vec![Operation::SpliceInsert(cue_out()), Operation::SpliceNull, Operation::TimeSignal { lead_time_milliseconds: 5000 }, Operation::Segmentation(segmentation), Operation::Unknown { operation_identifier: 0x0800, data: vec![1, 2, 3] }],
         };
         let bytes = encode(&message);
         let (read, size) = decode(&bytes).expect("decodes");

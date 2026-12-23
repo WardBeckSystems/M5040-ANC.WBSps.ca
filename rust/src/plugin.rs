@@ -33,9 +33,21 @@ impl Plugin for AncPlugin {
             let one = query.split('&').find_map(|pair| pair.strip_prefix("panel=")).unwrap_or_default();
             return Some(crate::panels::json(one).map(|reply| json_reply(&reply)));
         }
+        if path == "/api/scte" {
+            return Some(Ok(json_reply(&crate::scte_status())));
+        }
         (path == "/api/anc").then(|| Ok(json_reply(&crate::status())))
     }
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
+        if path == "/api/scte" {
+            return Some((|| {
+                let fields = loads_obj(body)?;
+                if let Some(why) = wbs_common::profile::refuse_transmit().filter(|_| crate::scte_would_start(&fields)) {
+                    return Ok(refused(&why));
+                }
+                crate::scte_post(&fields).map(|reply| json_reply(&reply))
+            })());
+        }
         (path == "/api/anc").then(|| {
             let fields = loads_obj(body)?;
             if let Some(why) = wbs_common::profile::refuse_transmit().filter(|_| crate::would_start(&fields)) {
@@ -94,6 +106,6 @@ mod tests {
         assert_eq!(devices[1].extra["group"], crate::default_group().to_string());
         assert_eq!(devices[2].extra["group"], crate::chat_group().to_string());
         // Then a receiver for each turret and each panel.
-        assert_eq!((ids.len(), ids[3], ids[18]), (19, ("anc-stn1", "anc-receiver"), ("anc-pnl8", "anc-receiver")));
+        assert_eq!((ids.len(), ids[3], ids[18], ids[19]), (21, ("anc-stn1", "anc-receiver"), ("anc-pnl8", "anc-receiver"), ("scte-gen", "scte-generator")));
     }
 }
