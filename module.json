@@ -221,7 +221,7 @@
       "guide": [
         "TYPE the group and port.",
         "PUSH RECEIVE to join the stream.",
-        "PUSH CUE OUT on a generator to test.",
+        "PUSH CLEAR to forget the old log.",
         "WATCH each trigger judged OK, WARN or FAIL.",
         "WATCH the break clock count up."
       ]
