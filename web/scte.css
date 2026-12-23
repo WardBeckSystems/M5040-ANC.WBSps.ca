@@ -27,3 +27,5 @@
 .scte-event small { grid-column: 2; opacity: 0.8; font-size: 0.5rem; white-space: normal; }
 .scte-event.scte-warn { border-left-color: #facc15; } .scte-event.scte-warn b { color: #facc15; }
 .scte-event.scte-fail { border-left-color: #ef4444; } .scte-event.scte-fail b { color: #f87171; }
+.scte-group { font: 800 0.5rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.08em; color: var(--wbs-ink, #e6eaee); }
+.scte-signal .wbs-key { font-size: 0.5rem; min-height: 1.7rem; }

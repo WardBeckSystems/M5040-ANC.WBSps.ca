@@ -4,7 +4,7 @@
  * (ANC.WBSps.ca rust/src/scte.rs, /api/scte). Four modules:
  *
  *   M5041S SPLICE    the splice_insert orders: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL, with the break length, the pre-roll and AUTO RETURN
- *   M5041T SIGNAL    a time_signal with a segmentation descriptor: the type (provider advertisement, placement opportunity, programme,
+ *   M5041T SIGNAL, M5041P PROGRAMME  a key for each trigger: a time_signal with a segmentation descriptor: the type (provider advertisement, placement opportunity, programme,
  *                    chapter, break, unscheduled event …), its length and the UPID (Unique Program Identifier)
  *   M5041B BREAKS    the break sequencer (a cue out for BREAK seconds, the cue in after them, again each EVERY seconds) and the HEARTBEAT (a splice_null each second)
  *   M5041R RECEIVER  joins a stream, reads each SCTE 104 packet and judges it: OK, WARN or FAIL, with the reasons; the break that is open and its clock
@@ -44,15 +44,6 @@ const fresh = (): Scte => ({
 
 /** The settings of the splice and signal faces: kept in the page, sent with each order. */
 const choice = { breakSeconds: 30, preRoll: 4000, autoReturn: true, typeIdentifier: 0x30, signalSeconds: 30, upid: '' };
-
-/** The segmentation types that the SIGNAL list offers (SCTE 35 table 22): value, name. */
-const TYPES: [number, string][] = [
-  [0x30, 'PROVIDER ADVERTISEMENT START'], [0x31, 'PROVIDER ADVERTISEMENT END'], [0x32, 'DISTRIBUTOR ADVERTISEMENT START'], [0x33, 'DISTRIBUTOR ADVERTISEMENT END'],
-  [0x34, 'PROVIDER PLACEMENT OPPORTUNITY START'], [0x35, 'PROVIDER PLACEMENT OPPORTUNITY END'], [0x36, 'DISTRIBUTOR PLACEMENT OPPORTUNITY START'], [0x37, 'DISTRIBUTOR PLACEMENT OPPORTUNITY END'],
-  [0x10, 'PROGRAM START'], [0x11, 'PROGRAM END'], [0x12, 'PROGRAM EARLY TERMINATION'], [0x14, 'PROGRAM RESUMPTION'],
-  [0x20, 'CHAPTER START'], [0x21, 'CHAPTER END'], [0x22, 'BREAK START'], [0x23, 'BREAK END'],
-  [0x3C, 'PROVIDER PROMO START'], [0x3D, 'PROVIDER PROMO END'], [0x40, 'UNSCHEDULED EVENT START'], [0x41, 'UNSCHEDULED EVENT END'], [0x01, 'CONTENT IDENTIFICATION'],
-];
 
 const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 
@@ -119,21 +110,45 @@ function spliceHtml(): string {
     <div class="wbs-mod-does">SCTE SPLICE</div></section>`;
 }
 
-/** The M5041T time signal with a segmentation descriptor. */
-function signalHtml(): string {
+/** One trigger of a signal module: the segmentation type and the word on its key. */
+type Trigger = [number, string];
+
+/** The M5041T and M5041P keys, group by group (SCTE 35 table 22). */
+const COMMERCIAL: [string, Trigger[]][] = [
+  ['PROVIDER', [[0x30, 'AD START'], [0x31, 'AD END'], [0x34, 'PLACEMENT START'], [0x35, 'PLACEMENT END'], [0x3C, 'PROMO START'], [0x3D, 'PROMO END']]],
+  ['DISTRIBUTOR', [[0x32, 'AD START'], [0x33, 'AD END'], [0x36, 'PLACEMENT START'], [0x37, 'PLACEMENT END']]],
+];
+const PROGRAMME: [string, Trigger[]][] = [
+  ['PROGRAM', [[0x10, 'START'], [0x11, 'END'], [0x12, 'EARLY TERMINATION'], [0x14, 'RESUMPTION']]],
+  ['CHAPTER', [[0x20, 'START'], [0x21, 'END']]],
+  ['BREAK', [[0x22, 'START'], [0x23, 'END']]],
+  ['UNSCHEDULED', [[0x40, 'START'], [0x41, 'END']]],
+  ['CONTENT', [[0x01, 'IDENTIFICATION']]],
+];
+
+/** A signal module: SEND and CANCEL at the top, then one trigger key for each segmentation type. */
+function signalModule(model: string, card: string, does: string, groups: [string, Trigger[]][], field: string): string {
   const idle = scte.online ? '' : ' ir-idle';
-  const lengths: [number, string][] = [0, 15, 30, 60, 120, 300, 1800, 3600].map((value) => [value, value ? seconds(value) : 'NOT TOLD']);
-  return `<section class="wbs-mod ir-mod scte-mod" data-rack-units="2" style="--rack-units:2" data-card="SCTE Signal" aria-label="M5041T SCTE time signal" title="M5041T: a time_signal with a segmentation descriptor">
-    <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M5041T</span></div>
-    <div class="wbs-mod-grp${idle}"><div class="scte-row">${lamp('', 'time_signal + segmentation descriptor (SCTE 35 table 22)')}<b>SIGNAL</b></div></div>
-    <div class="wbs-mod-grp${idle}"><label class="scte-field scte-wide">TYPE<select data-scte-choice="typeIdentifier" aria-label="Segmentation type">${options(TYPES, choice.typeIdentifier)}</select></label>
-      <label class="scte-field">LENGTH<select data-scte-choice="signalSeconds" aria-label="Segmentation length">${options(lengths, choice.signalSeconds)}</select></label>
-      <label class="scte-field scte-wide">UPID<input data-scte-text="upid" value="${escapeHtml(choice.upid)}" maxlength="60" placeholder="AD-ID OR URN (OPTIONAL)" aria-label="UPID (Unique Program Identifier)"/></label></div>
+  const triggers = groups.map(([group, list]) => `<div class="wbs-mod-grp${idle}"><div class="scte-group">${group}</div><div class="wbs-keys" style="--wbs-keys:2">${list.map(([type, word]) =>
+    key(choice.typeIdentifier === type, `data-scte-type="${type}"`, word, `Send a time_signal: ${group} ${word} (segmentation type 0x${type.toString(16).toUpperCase().padStart(2, '0')})`, !scte.online)).join('')}</div></div>`).join('');
+  return `<section class="wbs-mod ir-mod scte-mod scte-signal" data-rack-units="2" style="--rack-units:2" data-card="${card}" aria-label="${model} ${card}" title="${model}: a time_signal with a segmentation descriptor">
+    <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>${model}</span></div>
     <div class="wbs-mod-grp${idle}"><div class="wbs-keys" style="--wbs-keys:2">
-      ${key(false, 'data-scte-signal="send"', 'SEND', 'Send a time_signal with this segmentation descriptor', !scte.online)}
-      ${key(false, 'data-scte-signal="cancel"', 'CANCEL', 'Send the same event with segmentation_event_cancel_indicator on', !scte.online)}
+      ${key(false, 'data-scte-signal="send"', 'SEND', 'Send the lit trigger again', !scte.online)}
+      ${key(false, 'data-scte-signal="cancel"', 'CANCEL', 'Send the lit event with segmentation_event_cancel_indicator on', !scte.online)}
     </div></div>
-    <div class="wbs-mod-does">SCTE SIGNAL</div></section>`;
+    ${triggers}
+    <div class="wbs-mod-grp${idle}">${field}</div>
+    <div class="wbs-mod-does">${does}</div></section>`;
+}
+
+/** The M5041T and M5041P time signals: the commercial types, then the programme types. */
+function signalHtml(): string {
+  const lengths: [number, string][] = [0, 15, 30, 60, 120, 300, 1800, 3600].map((value) => [value, value ? seconds(value) : 'NOT TOLD']);
+  return signalModule('M5041T', 'SCTE Signal', 'SCTE SIGNAL', COMMERCIAL,
+    `<label class="scte-field">LENGTH<select data-scte-choice="signalSeconds" aria-label="Segmentation length">${options(lengths, choice.signalSeconds)}</select></label>`)
+    + signalModule('M5041P', 'SCTE Programme', 'SCTE PROGRAMME', PROGRAMME,
+      `<label class="scte-field">UPID<input data-scte-text="upid" value="${escapeHtml(choice.upid)}" maxlength="60" placeholder="AD-ID OR URN (OPTIONAL)" aria-label="UPID (Unique Program Identifier)"/></label>`);
 }
 
 /** The M5041B break sequencer and the heartbeat. */
@@ -209,9 +224,12 @@ export class ScteView {
       return;
     }
     if (target.dataset.scteToggle === 'autoReturn') { choice.autoReturn = !choice.autoReturn; this.render(); return; }
-    const signal = target.dataset.scteSignal;
+    const type = target.dataset.scteType;
+    if (type) choice.typeIdentifier = Number(type);
+    const signal = type ? 'send' : target.dataset.scteSignal;
     if (signal) {
       scte.set({ generator: { segment: { type_identifier: choice.typeIdentifier, duration_seconds: choice.signalSeconds, upid: choice.upid, cancel: signal === 'cancel', pre_roll_milliseconds: choice.preRoll } } });
+      this.render();
       return;
     }
     if (target.dataset.scteSequencer) { scte.set({ generator: { sequencer: { enable: !scte.reply.generator.sequencer.enable } } }); return; }

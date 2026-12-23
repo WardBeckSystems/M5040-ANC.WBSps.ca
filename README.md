@@ -633,7 +633,7 @@ The SCTE (Society of Cable Telecommunications Engineers) bucket sends and judges
 | Module | Does |
 |---|---|
 | M5041S SPLICE | `splice_insert` orders: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL. BREAK length, PRE-ROLL, AUTO RETURN. Each CUE OUT takes a new event number. |
-| M5041T SIGNAL | `time_signal` + `segmentation_descriptor`. TYPE is a code of SCTE 35 table 22 (provider advertisement, placement opportunity, programme, chapter, break, unscheduled event); LENGTH; UPID (Unique Program Identifier). SEND, or CANCEL the same event. |
+| M5041T SIGNAL, M5041P PROGRAMME | `time_signal` + `segmentation_descriptor`, one key for each type of SCTE 35 table 22: M5041T provider and distributor (advertisement, placement opportunity, promo) with LENGTH; M5041P programme, chapter, break, unscheduled, content identification with UPID (Unique Program Identifier). SEND sends the lit trigger again; CANCEL cancels it. |
 | M5041B BREAKS | SEQUENCE: a CUE OUT for BREAK seconds, then the CUE IN, again each EVERY seconds. HEARTBEAT: a `splice_null` each second. Shows the clock to the next break, and the last lines sent. |
 | M5041R RECEIVER | RECEIVE joins GROUP:PORT, reads each packet and judges it. |
 
@@ -750,7 +750,7 @@ The packets were written from RFC 8331, ST 12-2 and CEA-708 only. The
 | `web/anc.css` | The face's styles |
 | `rust/wire/src/scte104.rs` | The SCTE 104 codec: encode and decode of the `multiple_operation_message` |
 | `rust/src/scte.rs` | The SCTE generators, the receiver and the judge (`/api/scte`) |
-| `web/scte.ts`, `web/scte.css` | The SCTE bucket: M5041S, M5041T, M5041B, M5041R |
+| `web/scte.ts`, `web/scte.css` | The SCTE bucket: M5041S, M5041T, M5041P, M5041B, M5041R |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 
 The face imports only the XTM shell (`src/app/api-hover`, `src/views/xtm/lib/*`, `src/modules/visible-loop`).
