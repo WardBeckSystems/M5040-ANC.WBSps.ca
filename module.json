@@ -7,9 +7,19 @@
       "view": "anc",
       "archive": null,
       "from": null,
-      "core": { "repo": "WardBeckSystems/M5040-ANC.WBSps.ca", "path": "rust/src", "crate": "wbs-anc" },
-      "engine": { "plugin": "anc", "device": "adg-40" },
-      "io": { "in": "data", "out": "data" },
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "adg-40"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
       "guide": [
         "PICK CAPTION to type your words.",
         "PICK METADATA to type your own text.",
@@ -25,9 +35,19 @@
       "view": "anc",
       "archive": null,
       "from": null,
-      "core": { "repo": "WardBeckSystems/M5040-ANC.WBSps.ca", "path": "rust/src", "crate": "wbs-anc" },
-      "engine": { "plugin": "anc", "device": "adr-40" },
-      "io": { "in": "data", "out": "none" },
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "adr-40"
+      },
+      "io": {
+        "in": "data",
+        "out": "none"
+      },
       "guide": [
         "PICK the stream at SOURCE.",
         "WATCH RECEIVE light. Its lamp turns green.",
@@ -43,9 +63,19 @@
       "view": "anc",
       "archive": null,
       "from": null,
-      "core": { "repo": "WardBeckSystems/M5040-ANC.WBSps.ca", "path": "rust/src", "crate": "wbs-anc" },
-      "engine": { "plugin": "anc", "device": "adc-40" },
-      "io": { "in": "data", "out": "data" },
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "adc-40"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
       "guide": [
         "PUSH CHAT to join the room.",
         "PICK an empty row in ROOM.",
@@ -63,15 +93,137 @@
       "view": "anc",
       "archive": null,
       "from": null,
-      "core": { "repo": "WardBeckSystems/M5040-ANC.WBSps.ca", "path": "rust/speech/src", "crate": "wbs-speech" },
-      "engine": { "plugin": "captions", "device": "acc40" },
-      "io": { "in": "audio", "out": "data" },
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/speech/src",
+        "crate": "wbs-speech"
+      },
+      "engine": {
+        "plugin": "captions",
+        "device": "acc40"
+      },
+      "io": {
+        "in": "audio",
+        "out": "data"
+      },
       "guide": [
         "PICK the sound at INPUT.",
         "PICK the spoken language at LANGUAGE.",
         "PUSH CAPTION to start.",
         "WATCH WHISPER: it may download first.",
         "WATCH CAPTIONS UTC fill with the words."
+      ]
+    },
+    {
+      "model": "M5041S",
+      "name": "SCTE Splice",
+      "does": "SCTE 104 CUE OUT AND CUE IN ORDERS",
+      "view": "scte",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "scte-gen"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "PICK BREAK for the length of the break.",
+        "PICK PRE-ROLL for the warning time.",
+        "PUSH CUE OUT to leave the programme.",
+        "PUSH CUE IN to return.",
+        "WATCH EVENT take a new number."
+      ]
+    },
+    {
+      "model": "M5041T",
+      "name": "SCTE Signal",
+      "does": "SCTE 35 TIME SIGNAL WITH A SEGMENTATION TYPE",
+      "view": "scte",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "scte-gen"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "PICK TYPE for what the signal marks.",
+        "PICK LENGTH for how long it lasts.",
+        "TYPE a UPID if the signal names one.",
+        "PUSH SEND to send the signal.",
+        "WATCH the receiver judge it."
+      ]
+    },
+    {
+      "model": "M5041B",
+      "name": "SCTE Breaks",
+      "does": "AD BREAKS ON A TIMER AND A HEARTBEAT",
+      "view": "scte",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "scte-gen"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "PICK BREAK for the length of each break.",
+        "PICK EVERY for the time between breaks.",
+        "PUSH SEQUENCE to start the breaks.",
+        "PUSH HEARTBEAT to send a pulse each second.",
+        "WATCH the clock count to the next break."
+      ]
+    },
+    {
+      "model": "M5041R",
+      "name": "SCTE Receiver",
+      "does": "READS SCTE 104 TRIGGERS AND JUDGES THEM",
+      "view": "scte",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M5040-ANC.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-anc"
+      },
+      "engine": {
+        "plugin": "anc",
+        "device": "scte-rx"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "TYPE the group and port.",
+        "PUSH RECEIVE to join the stream.",
+        "PUSH CUE OUT on a generator to test.",
+        "WATCH each trigger judged OK, WARN or FAIL.",
+        "WATCH the break clock count up."
       ]
     }
   ]

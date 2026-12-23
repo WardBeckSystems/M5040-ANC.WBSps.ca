@@ -626,6 +626,37 @@ node tools/module-test.mjs ANC.WBSps.ca
 ```
 <!-- /made:test -->
 
+## SCTE triggers (the SCTE bucket)
+
+The SCTE (Society of Cable Telecommunications Engineers) bucket sends and judges SCTE 104 triggers: a cue out to an ad break, a cue in, a time signal with a segmentation type. They ride in ST 2110-40 ancillary packets, DID (Data Identifier) 0x41, SDID (Secondary Data Identifier) 0x07, on line 13, to `239.40.<host octet 4>.3:5040`. Why: user, 2026-12-22, "a new bucket that handles SCTE triggers, a receiver to test things and validate and also a few generators".
+
+| Module | Does |
+|---|---|
+| M5041S SPLICE | `splice_insert` orders: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL. BREAK length, PRE-ROLL, AUTO RETURN. Each CUE OUT takes a new event number. |
+| M5041T SIGNAL | `time_signal` + `segmentation_descriptor`. TYPE is a code of SCTE 35 table 22 (provider advertisement, placement opportunity, programme, chapter, break, unscheduled event); LENGTH; UPID (Unique Program Identifier). SEND, or CANCEL the same event. |
+| M5041B BREAKS | SEQUENCE: a CUE OUT for BREAK seconds, then the CUE IN, again each EVERY seconds. HEARTBEAT: a `splice_null` each second. Shows the clock to the next break, and the last lines sent. |
+| M5041R RECEIVER | RECEIVE joins GROUP:PORT, reads each packet and judges it. |
+
+Each message goes out three times, 20 ms apart (UDP (User Datagram Protocol) can lose one); the repeats carry the message number, so the receiver counts them once. With nothing to send the stream runs on, an RTP packet with no ANC packet each 40 ms.
+
+### What the receiver judges
+
+OK, WARN or FAIL, with the reasons on the line (hover it).
+
+| Finding | Verdict |
+|---|---|
+| ST 291 parity or checksum wrong; message not readable; `message_size` not the bytes; `protocol_version` not 0 | FAIL |
+| message number used again with other content inside 2 s | FAIL |
+| `auto_return` on with a 0 duration; segmentation UPID type and length disagree; segment number past the count | FAIL |
+| a break 5 s past its duration with no CUE IN and no auto return (said once) | FAIL |
+| normal CUE OUT with a pre-roll under 4000 ms; CUE OUT NOW with a pre-roll; no duration and no auto return | WARN |
+| CUE OUT while a break is open; CUE IN with no open break; CUE IN naming another event; the break ran 2 s off its duration | WARN |
+| event number used before; CANCEL of an event never seen; unknown operation; `time_signal` with no descriptor; unknown segmentation type; an end with no start | WARN |
+
+The receiver also counts messages, repeats, OK, WARN, FAIL and RTP sequence gaps, shows the open break and its clock, and lists the other DID / SDID that came on the stream. The judge (`rust/src/scte.rs` `Judge`) holds no socket and no clock: its tests run on messages.
+
+API: `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}}`. An install profile that allows no transmitter refuses the generator's orders.
+
 ## Closed captions
 
 The user asked for it (user, 2026-12-14: "build a rust audio to closed captions", "use an open source voice to text
@@ -717,6 +748,9 @@ The packets were written from RFC 8331, ST 12-2 and CEA-708 only. The
 | `web/anc.ts` | The face's state: the poll of `GET /api/anc` and the `POST`s |
 | `web/captions-face.ts`, `web/captions.ts` | The M5040C module, and its state (the loudness chart reads it too) |
 | `web/anc.css` | The face's styles |
+| `rust/wire/src/scte104.rs` | The SCTE 104 codec: encode and decode of the `multiple_operation_message` |
+| `rust/src/scte.rs` | The SCTE generators, the receiver and the judge (`/api/scte`) |
+| `web/scte.ts`, `web/scte.css` | The SCTE bucket: M5041S, M5041T, M5041B, M5041R |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 
 The face imports only the XTM shell (`src/app/api-hover`, `src/views/xtm/lib/*`, `src/modules/visible-loop`).
