@@ -198,6 +198,8 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
 /// Why: the plugin calls it once when the Tap starts.
 pub fn start() {
     store::load();
+    // the ANC data that rides with the mix, for the SPROCKETS sidecar (user, 2026-12-22: "full SDP and ANC data on what is in there")
+    wbs_rackio::manifest::register_anc("anc", status);
     let _ = std::thread::Builder::new().name("anc-gen".into()).spawn(generator::generator_loop);
     let _ = std::thread::Builder::new().name("anc-rx".into()).spawn(receiver::receiver_loop);
     let _ = std::thread::Builder::new().name("anc-chat".into()).spawn(chat::chat_loop);
