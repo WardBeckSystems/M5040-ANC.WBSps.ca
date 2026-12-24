@@ -1,6 +1,7 @@
 {
   "views": [
-    {"view": "anc", "minModules": 4, "models": ["M5040G", "M5040R", "M5040T", "M5040C"], "selectors": {".anc-gen": 1, ".anc-rx": 1, ".anc-chat": 1, ".anc-acc": 1, ".anc-seat": 6, "[data-anc-chat=\"mxl\"]": 1, ".anc-chat .dm-step": 1, ".anc-picked": 1}}
+    {"view": "anc", "minModules": 4, "models": ["M5040G", "M5040R", "M5040T", "M5040C"], "selectors": {".anc-gen": 1, ".anc-rx": 1, ".anc-chat": 1, ".anc-acc": 1, ".anc-seat": 6, "[data-anc-chat=\"mxl\"]": 1, ".anc-chat .dm-step": 1, ".anc-picked": 1}},
+    {"view": "scte", "minModules": 4, "models": ["M5041S", "M5041T", "M5041P", "M5041B", "M5041R"], "selectors": {".scte-knob input[type=range]": 9, ".scte-mushroom": 1, ".scte-push": 24, ".scte-group": 13}}
   ],
   "rust": {"crates": ["wbs-anc", "wbs-anc-wire", "wbs-speech", "wbs-captions"]},
   "api": [

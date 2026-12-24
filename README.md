@@ -632,10 +632,10 @@ The SCTE (Society of Cable Telecommunications Engineers) bucket sends and judges
 
 | Module | Does |
 |---|---|
-| M5041S SPLICE | `splice_insert` orders: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL. BREAK length, PRE-ROLL, AUTO RETURN. Each CUE OUT takes a new event number. |
-| M5041T SIGNAL, M5041P PROGRAMME | `time_signal` + `segmentation_descriptor`, one key for each type of SCTE 35 table 22: M5041T provider and distributor (advertisement, placement opportunity, promo) with LENGTH; M5041P programme, chapter, break, unscheduled, content identification with UPID (Unique Program Identifier). SEND sends the lit trigger again; CANCEL cancels it. |
-| M5041B BREAKS | SEQUENCE: a CUE OUT for BREAK seconds, then the CUE IN, again each EVERY seconds. HEARTBEAT: a `splice_null` each second. Shows the clock to the next break, and the last lines sent. |
-| M5041R RECEIVER | RECEIVE joins GROUP:PORT, reads each packet and judges it. |
+| M5041S SPLICE | `splice_insert` orders on square push buttons: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL. BREAK length, PRE-ROLL and AUTO RETURN knobs. Each CUE OUT takes a new event number. |
+| M5041T SIGNAL, M5041P PROGRAMME | `time_signal` + `segmentation_descriptor`, one push button for each type of SCTE 35 table 22 (the provider AD START is a large red button): M5041T provider and distributor (advertisement, placement opportunity, promo) with a LENGTH knob; M5041P programme, chapter, break, unscheduled, content identification with UPID (Unique Program Identifier). SEND sends the lit trigger again; CANCEL cancels it. |
+| M5041B BREAKS | SEQUENCE and HEARTBEAT are OFF / ON knobs; BREAK and EVERY are detented knobs. SEQUENCE: a CUE OUT for BREAK seconds, then the CUE IN, again each EVERY seconds. HEARTBEAT: a `splice_null` each second. Shows the clock to the next break, and the last lines sent. |
+| M5041R RECEIVER | The RECEIVE knob joins GROUP:PORT, reads each packet and judges it. |
 
 Each message goes out three times, 20 ms apart (UDP (User Datagram Protocol) can lose one); the repeats carry the message number, so the receiver counts them once. With nothing to send the stream runs on, an RTP packet with no ANC packet each 40 ms.
 

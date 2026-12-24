@@ -6,8 +6,8 @@
 .scte-lamp { width: 9px; height: 9px; border-radius: 50%; background: #3a3a3a; box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6); flex: none; }
 .scte-lamp.lit { background: #4ade80; box-shadow: 0 0 6px #22c55e; }
 .scte-lamp.bad { background: #ef4444; box-shadow: 0 0 6px #dc2626; }
-.scte-field { display: grid; gap: 2px; font: 800 0.5rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.08em; color: var(--wbs-ink, #e6eaee); opacity: 0.9; }
-.scte-field select, .scte-field input, .scte-address {
+.scte-field { display: grid; gap: 4px; }
+.scte-field input, .scte-address {
   box-sizing: border-box; width: 100%; min-height: 26px; padding: 2px 4px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 3px;
   background: #0b0d10; color: #f5c518; font: 700 0.62rem ui-monospace, 'SFMono-Regular', Menlo, monospace; letter-spacing: 0.04em;
 }
@@ -27,5 +27,40 @@
 .scte-event small { grid-column: 2; opacity: 0.8; font-size: 0.5rem; white-space: normal; }
 .scte-event.scte-warn { border-left-color: #facc15; } .scte-event.scte-warn b { color: #facc15; }
 .scte-event.scte-fail { border-left-color: #ef4444; } .scte-event.scte-fail b { color: #f87171; }
-.scte-group { font: 800 0.5rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.08em; color: var(--wbs-ink, #e6eaee); }
-.scte-signal .wbs-key { font-size: 0.5rem; min-height: 1.7rem; }
+/* Ward-Beck silkscreen group heading: the legend ink and a ruled line to the edge. */
+.scte-group { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font: 800 0.66rem/1 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.14em; color: var(--wbs-legend, #c9ccd0); }
+.scte-group::after { content: ''; flex: 1 1 auto; border-top: 1.5px solid currentColor; }
+/* A momentary order: a square cap, its word printed beside it. */
+.scte-pushes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 8px; }
+.scte-push { display: flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; font: 800 0.62rem/1.1 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.04em; color: var(--wbs-legend, #c9ccd0); }
+.scte-mod .scte-push .wbs-key { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; }
+.scte-push:has(button:disabled) { cursor: default; }
+/* The provider AD START: a red mushroom cap in a metal bezel. Lit when it is the chosen trigger. */
+.scte-mushroom-ring { width: 128px; height: 128px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(160deg, #e8ebee, #6d737b 45%, #2b2f35 70%, #9aa0a8); box-shadow: 0 3px 6px rgba(0, 0, 0, 0.6), inset 0 0 0 1px #15171a; }
+.scte-mushroom { width: 108px; height: 108px; padding: 0; border: 2px solid #3d0505; border-radius: 50%; cursor: pointer; color: #fff;
+  font: 900 1.15rem/1.15 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.08em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  background: radial-gradient(circle at 38% 30%, #e86a5e, #b3150c 42%, #6d0704 92%);
+  box-shadow: 0 6px 0 #3d0505, 0 9px 8px rgba(0, 0, 0, 0.55), inset 0 -6px 12px rgba(0, 0, 0, 0.4), inset 0 3px 6px rgba(255, 255, 255, 0.35); }
+.scte-mushroom span { display: block; width: min-content; margin: 0 auto; }
+/* AD END stands alone under the mushroom, so that each row under it is a pair again. */
+.scte-mushroom-ring + .scte-pushes > .scte-push:first-child { grid-column: 1 / -1; justify-self: center; }
+.scte-mushroom.active { background: radial-gradient(circle at 38% 30%, #ffc4b8, #ff2a1a 40%, #b90d05 92%);
+  box-shadow: 0 6px 0 #5a0906, 0 0 20px 6px rgba(255, 45, 25, 0.75), inset 0 -4px 10px rgba(0, 0, 0, 0.25), inset 0 3px 8px rgba(255, 255, 255, 0.55); }
+.scte-mushroom:not(:disabled):active { transform: translateY(4px); box-shadow: 0 2px 0 #3d0505, 0 3px 4px rgba(0, 0, 0, 0.55), inset 0 -4px 10px rgba(0, 0, 0, 0.35); }
+.scte-mushroom:focus-visible { outline: 3px solid var(--focus-ring, #38bdf8); outline-offset: 10px; }
+.scte-mushroom:disabled { cursor: default; filter: saturate(0.7) brightness(0.8); }
+/* Every switch is a knob: its legend over it, its scale round it, its value under it. */
+.scte-knobs { display: flex; justify-content: space-around; align-items: flex-start; gap: 4px; }
+.scte-knob { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.scte-legend { font: 800 0.6rem/1 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.08em; white-space: nowrap; color: var(--wbs-legend, #c9ccd0); }
+.scte-knob .wr-pan, .scte-knob .wr-pan .wr-elma { width: 58px; height: 58px; }
+.scte-knob .wr-pan:has(input:disabled) { opacity: 0.5; }
+.scte-scale { position: absolute; left: 50%; top: 50%; width: 150%; height: 150%; transform: translate(-50%, -50%); overflow: visible; pointer-events: none; }
+.scte-scale path { stroke: var(--wbs-legend, #c9ccd0); stroke-width: 2; }
+.scte-scale text { fill: var(--wbs-legend, #c9ccd0); font: 800 11px 'Helvetica Neue', Helvetica, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.scte-knob output { min-width: 5.5em; padding: 2px 4px; border-radius: 3px; background: #0b0d10; color: #f5c518; text-align: center; white-space: nowrap; font: 700 0.62rem/1.2 ui-monospace, 'SFMono-Regular', Menlo, monospace; }
+.scte-rx .scte-row .scte-knob { flex: none; gap: 8px; }
+.scte-rx .scte-row .scte-knob output { display: none; }
+/* The realistic look draws a frame round each group: the parts stand clear of it. */
+body.theme-realistic .scte-mod .wbs-mod-grp { padding: 4px 5px !important; }

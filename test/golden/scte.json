@@ -1,0 +1,31 @@
+{
+  "view": "scte",
+  "modules": [
+    {
+      "model": "M5041S",
+      "keys": 5,
+      "lit": [],
+      "dm": []
+    },
+    {
+      "model": "M5041T",
+      "keys": 12,
+      "lit": [
+        2
+      ],
+      "dm": []
+    },
+    {
+      "model": "M5041P",
+      "keys": 13,
+      "lit": [],
+      "dm": []
+    },
+    {
+      "model": "M5041B",
+      "keys": 0,
+      "lit": [],
+      "dm": []
+    }
+  ]
+}

@@ -17,6 +17,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 | `WBS_WHISPER=<model folder> WBS_SPEECH=<16 kHz mono 16-bit wav> cargo test --release -p wbs-captions -- --ignored --nocapture` | The real model on real speech, its time for each size of phrase, and that the decoder with a memory gives candle's scores (not automatic: it needs the 290 MB model) |
 | `WBS_MXL_SO=$PWD/MXL-SDK/build/Linux-Clang-Release/lib/libmxl.so cargo test -p wbs-mxl-sdk` (in the Tap) | Through libmxl itself: an ANC grain written into a `video/smpte291` data flow (its flow_def, its fixed id, the flow listed) is read back, cut to its Length, after the head only. It skips when libmxl does not load. |
 | The XTM, headless, on MOIP → ANC | 4 modules (M5040G, M5040R, M5040T, M5040C): one `.anc-gen`, one `.anc-rx`, one `.anc-chat` with six `.anc-seat` rows, the MXL key, the SEAT ring and one picked row |
+| The XTM, headless, on CONTROL → SCTE | 4 modules show (M5041S, M5041T, M5041P, M5041B) and M5041R is in the rack: 9 knobs, 24 square push buttons, one large red AD START, 13 silkscreen headings |
 | `GET /api/anc` (only when the Tap answers) | The keys `gen`, `rx`, `chat`, `sources` |
 
 ## Test by hand
