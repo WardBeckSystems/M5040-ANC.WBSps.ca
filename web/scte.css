@@ -62,6 +62,3 @@
 .scte-knob output { min-width: 5.5em; padding: 2px 4px; border-radius: 3px; background: #0b0d10; color: #f5c518; text-align: center; white-space: nowrap; font: 700 0.62rem/1.2 ui-monospace, 'SFMono-Regular', Menlo, monospace; }
 .scte-rx .scte-row .scte-knob { flex: none; gap: 8px; }
 .scte-rx .scte-row .scte-knob output { display: none; }
-/* The realistic look draws a frame round each group: the frame goes outside the group, so the parts stand clear of it.
-   (No padding: a look never moves a control, XTM#150, XTM#292.) */
-body.theme-realistic .scte-mod .wbs-mod-grp { outline-offset: 1px !important; }
