@@ -48,7 +48,7 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
                     model.fetch(&same, &|fraction| lock(state()).progress = fraction)?;
                 }
                 set(State::Loading);
-                Ear::load(&model.dir(), &language)
+                Ear::load(&model.directory(), &language)
             })();
             match got {
                 Ok(loaded_ear) => {

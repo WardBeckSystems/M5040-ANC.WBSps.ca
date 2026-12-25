@@ -748,7 +748,8 @@ INPUT (MXL flow) -> 16 kHz mono -> phrases -> Whisper -> rows of 32 characters -
   (Apache 2.0 / MIT), all in Rust, on the CPU: at most half the cores (max. 4), at a low priority. No audio leaves the
   machine.
 - **The model** (TINY 151 MB, BASE 290 MB, SMALL 967 MB; English, or every language) is downloaded from
-  huggingface.co with `curl` the first time that CAPTION is on with it, checked by its SHA-256, and kept in
+  huggingface.co with `curl` the first time that CAPTION is on with it (from one fixed revision, every file checked by
+  its SHA-256), and kept in
   `models/whisper-<name>` beside the Tap's log.
 - **A phrase** ends after 0.4 s of quiet, or is cut at its quietest place after 5 s. Music and noise that Whisper is not
   sure of give no row, but a sung line or a noisy place can give wrong words: it is a machine's hearing.
