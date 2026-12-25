@@ -7,12 +7,18 @@
 | **M5040R ANC Receiver** | READS TIMECODE, CAPTIONS AND METADATA | [#anc](https://xtm.wbsps.ca/#anc) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
 | **M5040T ANC Chat** | CHAT LINES AS ANCILLARY DATA | [#anc](https://xtm.wbsps.ca/#anc) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
 | **M5040C ANC Closed Captioner** | SPEECH TO TEXT, SENT AS CAPTIONS | [#anc](https://xtm.wbsps.ca/#anc) | new module | [wbs-speech](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/speech/src) |
+| **M5041S SCTE Splice** | SCTE 104 CUE OUT AND CUE IN ORDERS | [#scte](https://xtm.wbsps.ca/#scte) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
+| **M5041T SCTE Signal** | SCTE 35 TIME SIGNAL WITH A SEGMENTATION TYPE | [#scte](https://xtm.wbsps.ca/#scte) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
+| **M5041P SCTE Programme** | SCTE 35 PROGRAMME, CHAPTER AND BREAK TRIGGERS | [#scte](https://xtm.wbsps.ca/#scte) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
+| **M5041B SCTE Breaks** | AD BREAKS ON A TIMER AND A HEARTBEAT | [#scte](https://xtm.wbsps.ca/#scte) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
+| **M5041R SCTE Receiver** | READS SCTE 104 TRIGGERS AND JUDGES THEM | [#scte](https://xtm.wbsps.ca/#scte) | new module | [wbs-anc](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src) |
 <!-- /made:top -->
 
-ANC.WBSps.ca holds four Ward-Beck modules for ancillary data over IP (SMPTE ST 2110-40, the RFC 8331 RTP payload of
-ST 291-1 ANC packets).
+ANC.WBSps.ca holds nine Ward-Beck modules for ancillary data (ANC) over IP (Internet Protocol): SMPTE ST 2110-40,
+the RFC 8331 RTP (Real-time Transport Protocol) payload of ST 291-1 ANC packets. Four are in the ANC bucket, and five
+are in the [SCTE bucket](#scte-triggers-the-scte-bucket).
 
-- The XTM shows them under **MOIP → ANC**.
+- The XTM shows them under **CAPTIONING → ANC** and **CAPTIONING → SCTE**.
 - The Ward-Beck Audio Tap runs them (`/api/anc`, crate `wbs-anc`; the captioner `/api/captions`, crate `wbs-captions`, in a process of its own).
 - The user asked for them (user, 2026-12-11: "an AnC data receiver module … and an anc data generator that generates
   a meta data payload over SMPTE ST 2110-40 payloads").
@@ -82,7 +88,7 @@ Hold the model number M5040G for 0.6 s: the board opens.
 ## How to use
 
 <!-- made:use -->
-Open the XTM at [#anc](https://xtm.wbsps.ca/#anc). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
+Open the XTM at [#anc](https://xtm.wbsps.ca/#anc) and [#scte](https://xtm.wbsps.ca/#scte). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
 **M5040G ANC Generator**
 
@@ -117,6 +123,46 @@ Open the XTM at [#anc](https://xtm.wbsps.ca/#anc). The [Ward-Beck Audio Tap](htt
 3. PUSH CAPTION to start.
 4. WATCH WHISPER: it may download first.
 5. WATCH CAPTIONS UTC fill with the words.
+
+**M5041S SCTE Splice**
+
+1. PICK BREAK for the length of the break.
+2. PICK PRE-ROLL for the warning time.
+3. PUSH CUE OUT to leave the programme.
+4. PUSH CUE IN to return.
+5. WATCH EVENT take a new number.
+
+**M5041T SCTE Signal**
+
+1. PICK LENGTH for how long it lasts.
+2. PUSH a trigger key to send it.
+3. PUSH SEND to send it again.
+4. PUSH CANCEL to call it back.
+5. WATCH the receiver judge it.
+
+**M5041P SCTE Programme**
+
+1. TYPE a UPID if it names one.
+2. PUSH a trigger key to send it.
+3. PUSH SEND to send it again.
+4. PUSH CANCEL to call it back.
+5. WATCH the receiver judge it.
+
+**M5041B SCTE Breaks**
+
+1. PICK BREAK for the length of each break.
+2. PICK EVERY for the time between breaks.
+3. PUSH SEQUENCE to start the breaks.
+4. PUSH HEARTBEAT to send a pulse each second.
+5. WATCH the clock count to the next break.
+
+**M5041R SCTE Receiver**
+
+1. TYPE the group and port.
+2. PUSH RECEIVE to join the stream.
+3. PUSH CLEAR to forget the old log.
+4. WATCH each trigger judged OK, WARN or FAIL.
+5. WATCH the break clock count up.
 <!-- /made:use -->
 
 In the XTM, open MOIP → ANC. To see data go round with no other equipment, push SEND on the M5040G, then pick M5040G
@@ -345,31 +391,40 @@ All of them, with their values now: `GET /api/params`.
 
 Crate [`wbs-anc`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/src)
 
+<details>
+<summary>27 public items</summary>
+
 | Public item | What it does |
 |---|---|
-| `const W: usize = 16` (`art`) | The number of columns in a row. |
+| `const WIDTH: usize = 16` (`art`) | The number of columns in a row. |
 | `const METERS: usize = 5` (`art`) | The METERS piece (the L and R of the main meters). |
 | `const NAMES: [&str; 11] = ["FISH", "BALL", "TRAIN", "WAVE", "ROCKET", "METERS" …` (`art`) | The names of the pieces. |
 | `const DANCE: usize = 10` (`art`) | The DANCE piece: a string of dancers that moves around. |
-| `fn cells_for(db: f64) -> usize` (`art`) | Gives the number of cells lit on a METERS row for `db` dBFS: 3 dB a cell, 14 cells from −42 to 0 dBFS. |
-| `fn frame(p: usize, t: u64, lr: Option<(f64, f64)>) -> String` (`art`) | Gives piece `p` at step `t`: 32 characters, row one then row two. |
-| `fn piece_at(secs: u64, lane: u64) -> usize` (`art`) | Gives the piece that plays at `secs` (seconds since the epoch, or any clock). |
+| `fn cells_for(decibels: f64) -> usize` (`art`) | Gives the number of cells lit on a METERS row for `db` decibels full scale: 3 decibels a cell, 14 cells from −42 to 0 decibels full scale. |
+| `fn frame(piece: usize, tick: u64, lr: Option<(f64, f64)>) -> String` (`art`) | Gives piece `p` at step `t`: 32 characters, row one then row two. |
+| `fn piece_at(seconds: u64, lane: u64) -> usize` (`art`) | Gives the piece that plays at `secs` (seconds since the epoch, or any clock). |
 | `fn chat_group() -> Ipv4Addr` | Gives 239.40.&lt;host octet 4>.2: the room's group, beside the M5040G's .1. |
-| `fn gen_sdp() -> String` | Gives the generator's SDP (ST 2110-40 / RFC 8331: smpte291/90000, its DID_SDID pairs, 100 frames a second). |
-| `fn tc100(n: u64) -> wbs_generators::ltc::Tc` | Gives the timecode of TC100 frame `n` of the UTC day, as the TCG labels it. |
+| `fn generator_sdp() -> String` | Gives the generator's SDP (ST 2110-40 / RFC 8331: smpte291/90000, its DID_SDID pairs, 100 frames a second). |
+| `fn tc100(frames_today: u64) -> wbs_generators::ltc::Tc` | Gives the timecode of TC100 frame `n` of the UTC (Coordinated Universal Time) day, as the TCG (Timecode Generator) labels it. |
 | `fn plug()` (`plugin`) | Registers the ANC plugin and declares its parameters. |
 | `fn params() -> Vec<wbs_plugin::params::Param>` (`plugin`) | Gives the ANC parameters for the registry: anc/…. |
-| `fn sdp_dest(sdp: &str) -> Option<(Ipv4Addr, u16)>` | Gives the (group, port) of the first m= line of an SDP. |
+| `fn sdp_destination(sdp: &str) -> Option<(Ipv4Addr, u16)>` | Gives the (group, port) of the first m= line of an SDP. |
 | `fn sdp_fps(sdp: &str) -> Option<u64>` | Gives the exactframerate of an SDP, rounded to whole frames (30000/1001 → 30). |
+| `fn scte_group() -> Ipv4Addr` | Gives 239.40.&lt;host octet 4>.3: the group of the SCTE stream (the generator is .1 and the chat room .2). |
+| `fn status() -> Value` | Gives the reply of GET /api/scte. |
+| `fn would_start(body: &Map<String, Value>) -> bool` | Tells if this POST /api/scte body sends something (an order, the sequencer, the heartbeat, or the generator on). |
+| `fn post(body: &Map<String, Value>) -> Result<Value, String>` | Applies POST /api/scte and gives the new status. |
 | `const TC_NAME: &str = "TC100 UTC"` | The name of the timecode on the face and in the SDP. |
 | `fn default_group() -> Ipv4Addr` | Gives 239.40.&lt;host octet 4>.1: the "40" of ST 2110-40, and a group that is special to this machine. |
-| `fn tc_of(frames_today: u64, r: Rate) -> Tc` | Gives the timecode of a frame count since UTC midnight, at rate `r`. |
+| `fn tc_of(frames_today: u64, rate: Rate) -> Timecode` | Gives the timecode of a frame count since UTC midnight, at rate `r`. |
 | `fn status() -> Value` | Gives the reply of GET /api/anc: the generator, the receiver and the ST 2110-40 sources that Discovery heard. |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the generator and the receiver as devices of the plugin (GET /api/plugins): their group:port, and what the receiver takes. |
 | `fn announce()` | Makes the announcements of the generator and the chat room current (none while off or refused). |
-| `fn would_start(o: &Map<String, Value>) -> bool` | Tells if this POST /api/anc body starts a sender: the generator on (`gen.enable: true`), the chat room on (`chat.enable: true`) or a chat line (which turns the room on). |
-| `fn post(o: &Map<String, Value>) -> Result<Value, String>` | Applies POST /api/anc to the generator and the receiver, saves the settings and gives the new status. |
+| `fn would_start(body: &Map<String, Value>) -> bool` | Tells if this POST /api/anc body starts a sender: the generator on (`gen.enable: true`), the chat room on (`chat.enable: true`) or a chat line (which turns the room on). |
+| `fn post(body: &Map<String, Value>) -> Result<Value, String>` | Applies POST /api/anc to the generator and the receiver, saves the settings and gives the new status. |
 | `fn start()` | Loads the saved settings, then starts the generator, receiver, chat room, song and SAP threads. |
+
+</details>
 
 Crate [`wbs-captions`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/captions/src)
 
@@ -377,19 +432,19 @@ Crate [`wbs-captions`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tre
 |---|---|
 | `fn status() -> Value` | Gives the state for GET /api/captions. |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the M5040C as a device: one input, the audio sent on and the captions. |
-| `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/captions, saves the settings and answers with the state. |
+| `fn post(fields: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/captions, saves the settings and answers with the state. |
 | `struct CaptionsPost` (`body`) | The POST /api/captions body. |
-| `fn parse(d: &Map<String, Value>) -> Result<CaptionsPost, String>` (`body`) | Reads a POST body, whole, before anything changes. |
-| `fn plug()` | Plugs the M5040C into the host, and starts it 3 s later, when the MXL engine is up. |
+| `fn parse(fields: &Map<String, Value>) -> Result<CaptionsPost, String>` (`body`) | Reads a POST body, whole, before anything changes. |
+| `fn plug()` | Plugs the M5040C into the host, and starts it 3 seconds later, when the MXL (Media eXchange Layer) engine is up. |
 | `enum State` (`types`) | What the recognizer does now. |
 | `struct CaptionRow` (`types`) | One caption row: a CEA-608 row of at most 32 characters. |
 | `struct CaptionModel` (`types`) | A model that the captioner can use. |
 | `struct Captions` (`types`) | The GET /api/captions reply: the settings, the recognizer, the two outputs and the rows of the last five minutes. |
 | `const AUDIO_FLOW: &str = "wbs-captions-audio"` | The MXL flow of the audio sent on. |
 | `const MAIN: &str = "wbs-flow-master-stereo"` | The input of a new captioner: the bus that the XTM's meters listen to. |
-| `const KEEP_S: f64 = 300.0` | The seconds that a row is kept. |
-| `fn purge(&mut self, now: f64)` (`Caps`) | Drops the rows older than five minutes. |
-| `fn say(&mut self, at: f64, end: f64, text: &str) -> Vec<Row>` (`Caps`) | Adds the rows of one phrase said from `at` to `end`, and gives them. |
+| `const KEEP_SECONDS: f64 = 300.0` | The seconds that a row is kept. |
+| `fn purge(&mut self, now: f64)` (`CaptionerState`) | Drops the rows older than five minutes. |
+| `fn say(&mut self, at: f64, end: f64, text: &str) -> Vec<Row>` (`CaptionerState`) | Adds the rows of one phrase said from `at` to `end`, and gives them. |
 | `fn start()` | Brings back the settings and starts the threads. |
 
 Crate [`wbs-speech`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/speech/src)
@@ -400,16 +455,16 @@ Crate [`wbs-speech`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/
 | Public item | What it does |
 |---|---|
 | `const RATE: usize = 16_000` (`cut`) | The rate that Whisper hears. |
-| `struct Phrase` (`cut`) | One phrase: its audio (16 kHz mono) and the time of its first and last sample (unix seconds). |
-| `fn join(&mut self, n: Phrase)` (`cut`, `Phrase`) | Adds the phrase that came after this one, with the quiet between them (max. half a second). |
+| `struct Phrase` (`cut`) | One phrase: its audio (16 kilohertz mono) and the time of its first and last sample (unix seconds). |
+| `fn join(&mut self, next: Phrase)` (`cut`, `Phrase`) | Adds the phrase that came after this one, with the quiet between them (at most half a second). |
 | `struct Cutter` (`cut`) | The cutter. |
 | `fn push(&mut self, audio: &[f32], now: f64) -> Vec<Phrase>` (`cut`, `Cutter`) | Takes audio that ends at the time `now`, and gives the phrases that it ended. |
-| `struct To16k` (`cut`) | Changes a mono stream to 16 kHz with a windowed sinc (a low pass at 7.2 kHz). |
-| `fn new(rate: u32) -> To16k` (`cut`, `To16k`) | Makes the converter from `rate` Hz. |
-| `fn push(&mut self, x: &[f32]) -> Vec<f32>` (`cut`, `To16k`) | Takes a block and gives what it makes at 16 kHz. |
+| `struct To16k` (`cut`) | Changes a mono stream to 16 kilohertz with a windowed sinc (a low pass at 7.2 kilohertz). |
+| `fn new(rate: u32) -> To16k` (`cut`, `To16k`) | Makes the converter from `rate` hertz. |
+| `fn push(&mut self, input: &[f32]) -> Vec<f32>` (`cut`, `To16k`) | Takes a block and gives what it makes at 16 kilohertz. |
 | `struct Model` (`model`) | A model: its name, the size and the SHA-256 of its weights. |
 | `const MODELS: [Model; 6]` (`model`) | The models: three sizes, each for English only and for every language. |
-| `fn of(size: &str, lang: &str) -> &'static Model` (`model`, `Model`) | Gives the model for a size and a language. |
+| `fn of(size: &str, language: &str) -> &'static Model` (`model`, `Model`) | Gives the model for a size and a language. |
 | `fn name(&self) -> String` (`model`, `Model`) | Gives its name at Hugging Face: "base.en", "base". |
 | `fn dir(&self) -> PathBuf` (`model`, `Model`) | Gives its folder. |
 | `fn here(&self) -> bool` (`model`, `Model`) | Tells if the whole model is on the disk. |
@@ -418,86 +473,106 @@ Crate [`wbs-speech`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/
 | `fn rows_of(text: &str) -> Vec<String>` (`rows`) | Cuts a text into rows of at most ROW characters, between words (a longer word is cut). |
 | `fn timed(at: f64, end: f64, text: &str) -> Vec<(f64, f64, String)>` (`rows`) | Gives the rows of a text said from `at` to `end`: (start, end, text) of each, by its share of the letters. |
 | `const THREADS: usize = 4` (`whisper`) | The threads that the M5040C's recognizer may have. |
-| `const CATCH_S: usize = 18` (`whisper`) | The phrases that wait go in one look, up to this many seconds. |
+| `const CATCH_SECONDS: usize = 18` (`whisper`) | The phrases that wait go in one look, up to this many seconds. |
 | `struct Ear` (`whisper`) | A loaded model. |
-| `fn load(dir: &std::path::Path, lang: &str) -> Result<Ear, String>` (`whisper`, `Ear`) | Loads the model in `dir` for `lang` ("en", "fr"). |
-| `fn hear(&mut self, pcm: &[f32]) -> Result<String, String>` (`whisper`, `Ear`) | Writes down what is said in `pcm` (16 kHz mono). |
+| `fn load(folder: &std::path::Path, language: &str) -> Result<Ear, String>` (`whisper`, `Ear`) | Loads the model in `folder` for `language` ("en", "fr"). |
+| `fn hear(&mut self, pcm: &[f32]) -> Result<String, String>` (`whisper`, `Ear`) | Writes down what is said in `pcm` (16 kilohertz mono). |
 | `fn clean(text: &str) -> String` (`whisper`) | Takes out what repeats (three times the same words in a row are said once), and gives "" when no letter is left. |
 | `fn pool(most: usize) -> Option<rayon::ThreadPool>` (`whisper`) | Makes the pool that one Whisper thinks in: at most `most` threads and half the cores, at a low priority. |
 | `const SIZES: [&str; 3] = ["tiny", "base", "small"]` | The model sizes, and the languages that the faces offer (Whisper's own codes). |
-| `const LANGS: [&str; 12] = ["en", "fr", "es", "de", "it", "pt", "nl", "sv" …` | – |
+| `const LANGUAGES: [&str; 12] = ["en", "fr", "es", "de", "it", "pt", "nl" …` | – |
 
 </details>
 
 Crate [`wbs-anc-wire`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/main/rust/wire/src)
 
 <details>
-<summary>62 public items</summary>
+<summary>82 public items</summary>
 
 | Public item | What it does |
 |---|---|
-| `struct Mark` (`dest`) | What a line has beside who, when and what. |
-| `fn pack(ids: &[String]) -> String` (`dest`) | Puts ids in the short form: the numbers of each kind together, runs as `1-3`. |
-| `fn unpack(s: &str) -> Vec<String>` (`dest`) | Reads the short form. |
-| `fn room(name: &str, mark: &Mark) -> usize` (`dest`) | The bytes of text that fit in one record of `name` with `mark`. |
-| `fn encode_marked(m: &Msg, mark: &Mark) -> Vec<u8>` (`dest`) | Gives the UDW of a line with its mark. |
-| `fn mark(udw: &[u8]) -> Mark` (`dest`) | Reads the mark of a record. |
+| `struct Mark` (`destination`) | What a line has beside who, when and what. |
+| `fn pack(ids: &[String]) -> String` (`destination`) | Puts ids in the short form: the numbers of each kind together, runs as `1-3`. |
+| `fn unpack(short_form: &str) -> Vec<String>` (`destination`) | Reads the short form. |
+| `fn room(name: &str, mark: &Mark) -> usize` (`destination`) | The bytes of text that fit in one record of `name` with `mark`. |
+| `fn encode_marked(timed_record: &TimedRecord, mark: &Mark) -> Vec<u8>` (`destination`) | Gives the UDW (User Data Words) of a line with its mark. |
+| `fn mark(udw: &[u8]) -> Mark` (`destination`) | Reads the mark of a record. |
+| `const DID: u8 = 0x41` (`scte104`) | The data identifier of an SCTE 104 ANC (Ancillary data) packet. |
+| `const SDID: u8 = 0x07` (`scte104`) | The secondary data identifier of an SCTE 104 ANC packet. |
+| `const MULTIPLE_OPERATION: u16 = 0xFFFF` (`scte104`) | The reserved word that begins a multiple_operation_message. |
+| `enum SpliceType` (`scte104`) | What a splice_insert does (SCTE 104, splice_insert_type). |
+| `fn of(number: u8) -> Option<SpliceType>` (`scte104`, `SpliceType`) | Gives the type of its number, or None. |
+| `fn label(self) -> &'static str` (`scte104`, `SpliceType`) | Gives the name that the face and the log show: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL. |
+| `fn starts(self) -> bool` (`scte104`, `SpliceType`) | Tells if this type starts a break. |
+| `fn ends(self) -> bool` (`scte104`, `SpliceType`) | Tells if this type ends a break. |
+| `struct SpliceInsert` (`scte104`) | One splice_request_data: the order to leave the programme for a break, or to return. |
+| `struct Segmentation` (`scte104`) | One insert_segmentation_descriptor_request_data (SCTE 35 segmentation_descriptor): what a time_signal means. |
+| `enum Operation` (`scte104`) | One operation of a message. |
+| `enum Timestamp` (`scte104`) | When the message says the splice happens. |
+| `struct Message` (`scte104`) | One SCTE 104 multiple_operation_message. |
+| `fn of(message_number: u8, operation: Operation) -> Message` (`scte104`, `Message`) | Gives a message of one operation, protocol 0, no timestamp. |
+| `enum DecodeError` (`scte104`) | – |
+| `fn encode(message: &Message) -> Vec<u8>` (`scte104`) | Gives the user data words of a message (the bytes of the ANC packet). |
+| `fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError>` (`scte104`) | Reads the user data words of an SCTE 104 packet. |
+| `fn segmentation_name(type_identifier: u8) -> &'static str` (`scte104`) | Gives the name of a segmentation_type_id (SCTE 35 table 22), or "" when it is not one. |
+| `fn segmentation_starts(type_identifier: u8) -> bool` (`scte104`) | Tells if a segmentation_type_id starts something (its end is the next code), ends it, or neither. |
+| `fn segmentation_end_of(type_identifier: u8) -> Option<u8>` (`scte104`) | Gives the code that ends what `type_identifier` starts, or None when it starts nothing. |
 | `const REPEATS: u8 = 5` (`queue`) | How many times each record goes, and each how many ticks. |
 | `struct Queue` (`queue`) | What waits to go out: the records (with the sends left) and the CEA-608 pairs. |
 | `const fn new() -> Queue` (`queue`, `Queue`) | Makes an empty queue. |
-| `fn push(&mut self, m: Msg)` (`queue`, `Queue`) | Adds a row. |
+| `fn push(&mut self, timed_record: TimedRecord)` (`queue`, `Queue`) | Adds a row. |
 | `fn clear(&mut self)` (`queue`, `Queue`) | Forgets what waits. |
 | `fn is_empty(&self) -> bool` (`queue`, `Queue`) | Tells if nothing waits. |
-| `fn tick(&mut self) -> Vec<AncPacket>` (`queue`, `Queue`) | Gives the ANC packets of this tick, 25 a second (none: nothing to say). |
+| `fn tick(&mut self) -> Vec<AncPacket>` (`queue`, `Queue`) | Gives the ANC (ancillary data) packets of this tick, 25 a second (none: nothing to say). |
 | `struct AncPacket` (`st2110_40`) | One ST 291 ANC packet. |
 | `struct Decoded` (`st2110_40`) | A received ANC packet, with the result of its parity and checksum checks. |
-| `fn word10(v: u8) -> u16` (`st2110_40`) | Gives the 10-bit word of an 8-bit value: b8 even parity, b9 its complement. |
-| `fn parity_ok(w: u16) -> bool` (`st2110_40`) | Tells if the parity of this 10-bit word is correct. |
+| `fn word10(value: u8) -> u16` (`st2110_40`) | Gives the 10-bit word of an 8-bit value: b8 even parity, b9 its complement. |
+| `fn parity_ok(word: u16) -> bool` (`st2110_40`) | Tells if the parity of this 10-bit word is correct. |
 | `fn checksum(words: &[u16]) -> u16` (`st2110_40`) | Gives the checksum word of these 10-bit words: the 9-bit sum, b9 = !b8. |
-| `fn payload(esn: u16, field: u8, pkts: &[AncPacket]) -> Vec<u8>` (`st2110_40`) | Gives the RFC 8331 payload (no RTP header) of these ANC packets. |
+| `fn payload(extended_sequence_number: u16, field: u8, packets: &[AncPacket]) -> Vec<u8>` (`st2110_40`) | Gives the RFC 8331 payload (no RTP header) of these ANC packets. |
 | `struct Payload` (`st2110_40`) | A payload that was read: its header and the ANC packets, each with its parity and checksum results. |
-| `fn parse_payload(b: &[u8]) -> Option<Payload>` (`st2110_40`) | Reads an RFC 8331 payload (after the RTP header). |
+| `fn parse_payload(bytes: &[u8]) -> Option<Payload>` (`st2110_40`) | Reads an RFC 8331 payload (after the RTP header). |
 | `const RTP_HEADER: usize = 12` (`st2110_40`) | The length of an RTP header with no CSRC and no extension. |
-| `fn rtp_header(marker: bool, pt: u8, seq: u16, ts: u32, ssrc: u32) -> [u8; 12]` (`st2110_40`) | Gives a 12-byte RTP header (version 2). |
+| `fn rtp_header(marker: bool, payload_type: u8, sequence: u16, timestamp: u32, ssrc: u32) -> [u8; 12]` (`st2110_40`) | Gives a 12-byte RTP header (version 2). |
 | `type Rtp<'a> = (bool, u8, u16, u32, u32, &'a [u8])` (`st2110_40`) | The header fields of an RTP packet and its payload (after the CSRCs and the extension, with no padding). |
-| `fn parse_rtp(b: &[u8]) -> Option<Rtp<'_>>` (`st2110_40`) | Reads an RTP packet: (marker, payload type, sequence, timestamp, ssrc, payload). |
+| `fn parse_rtp(packet: &[u8]) -> Option<Rtp<'_>>` (`st2110_40`) | Reads an RTP packet: (marker, payload type, sequence, timestamp, ssrc, payload). |
 | `struct Rate` (`st2110_40`) | A frame rate: numerator / denominator, nominal whole frames, drop-frame timecode. |
 | `fn nominal(&self) -> u32` (`st2110_40`, `Rate`) | Gives the rate rounded up to whole frames (29.97 → 30). |
 | `fn drop_frame(&self) -> bool` (`st2110_40`, `Rate`) | Tells if the rate uses drop-frame timecode (29.97, 59.94). |
 | `fn cdp_code(&self) -> u8` (`st2110_40`, `Rate`) | Gives the CEA-708 cdp_frame_rate code (29.97 for an unknown rate). |
 | `fn label(&self) -> String` (`st2110_40`, `Rate`) | Gives the rate as text ("25", "29.97"). |
-| `struct Tc` (`st2110_40`) | Timecode: hours, minutes, seconds, frames, drop-frame. |
+| `struct Timecode` (`st2110_40`) | Timecode: hours, minutes, seconds, frames, drop-frame. |
 | `const ATC_DID: u8 = 0x60` (`st2110_40`) | The DID of SMPTE ST 12-2 ATC (DID 0x60, SDID 0x60). |
 | `const ATC_SDID: u8 = 0x60` (`st2110_40`) | The SDID of ST 12-2 ATC. |
-| `fn atc_udw(tc: Tc) -> Vec<u8>` (`st2110_40`) | Gives the 16 ATC UDWs of a timecode (DBB1 = ATC_LTC, no binary groups). |
-| `fn atc_from_word(bits: &[bool; 80]) -> Vec<u8>` (`st2110_40`) | Gives the ATC of an LTC word as the TCG writes it (bits 0-63, one nibble in each UDW, DBB1 ATC_LTC). |
+| `fn atc_udw(timecode: Timecode) -> Vec<u8>` (`st2110_40`) | Gives the 16 ATC UDWs of a timecode (DBB1 = ATC_LTC, no binary groups). |
+| `fn atc_from_word(bits: &[bool; 80]) -> Vec<u8>` (`st2110_40`) | Gives the ATC of an LTC (Linear Timecode) word as the TCG (Timecode Generator) writes it (bits 0-63, one nibble in each UDW, DBB1 ATC_LTC). |
 | `fn atc_sub(udw: &[u8]) -> u8` (`st2110_40`) | Gives the frame in its group at the high rates: bit 27 (1) and bit 43 (2) of the word. |
-| `fn atc_read(udw: &[u8]) -> Option<Tc>` (`st2110_40`) | Reads the timecode from 16 ATC UDWs. |
+| `fn atc_read(udw: &[u8]) -> Option<Timecode>` (`st2110_40`) | Reads the timecode from 16 ATC UDWs. |
 | `const CDP_DID: u8 = 0x61` (`st2110_40`) | The DID of the CEA-708 caption distribution packet (DID 0x61, SDID 0x01), which carries the CEA-608 field 1 bytes. |
 | `const CDP_SDID: u8 = 0x01` (`st2110_40`) | The SDID of the CEA-708 CDP. |
-| `fn odd(b: u8) -> u8` (`st2110_40`) | Gives a CEA-608 byte with odd parity in b7. |
-| `fn cdp(rate: Rate, seq: u16, cc1: [u8; 2]) -> Vec<u8>` (`st2110_40`) | Gives a CEA-708 CDP with one CEA-608 field 1 pair, a null field 2 pair and DTVCC padding, with its checksum. |
+| `fn odd(byte: u8) -> u8` (`st2110_40`) | Gives a CEA-608 byte with odd parity in b7. |
+| `fn cdp(rate: Rate, sequence: u16, field_one_pair: [u8; 2]) -> Vec<u8>` (`st2110_40`) | Gives a CEA-708 CDP with one CEA-608 field 1 pair, a null field 2 pair and DTVCC padding, with its checksum. |
 | `fn cdp_read(udw: &[u8]) -> Option<(u16, bool, Vec<[u8; 2]>)>` (`st2110_40`) | Reads a CDP: its sequence counter, if its checksum is correct, and its valid field 1 608 byte pairs (with no parity). |
 | `const TEXT_DID: u8 = 0x50` (`st2110_40`) | The DID of the user's metadata (DID 0x50, SDID 0x01: the "user application" type 2 range of ST 291). |
 | `const TEXT_SDID: u8 = 0x01` (`st2110_40`) | The SDID of the user's metadata. |
 | `const CHAT_SDID: u8 = 0x02` (`st2110_40`) | The SDID of an M5040T chat line (DID 0x50, SDID 0x02, the same user range as the metadata). |
 | `fn name_of(did: u8, sdid: u8) -> &'static str` (`st2110_40`) | Gives the name of a DID / SDID. |
-| `const DEFAULT_PORT: u16 = 5040` | The default UDP port: 5040 ("-40"). |
+| `const DEFAULT_PORT: u16 = 5040` | The default UDP (User Datagram Protocol) port: 5040 ("-40"). |
 | `const FPS: u64 = 100` | TC100: 100 frames a second. |
-| `const PT: u8 = 100` | The RTP payload type of the packets. |
-| `const MAX_NAME: usize = 32` | The max. bytes of a name in a packet. |
-| `const MAX_UDW: usize = 255` | The max. bytes of a whole UDW (ST 291 Data_Count is 8 bits). |
+| `const PT: u8 = 100` | The RTP (Real-time Transport Protocol) payload type of the packets. |
+| `const MAXIMUM_NAME_BYTES: usize = 32` | The most bytes of a name in a packet. |
+| `const MAXIMUM_USER_DATA_WORDS: usize = 255` | The most bytes of a whole UDW (User Data Words; ST 291 Data_Count is 8 bits). |
 | `const FORMAT: u8 = 1` | The first byte of a chat UDW: the format of its fields. |
-| `const FIXED: usize = 1 + (2 + 4) + (2 + 4) + (2 + 8) + 2 + 2` | The bytes of a record before its name and text: the format byte, SENDER, SEQ, TIME, and the tag and length of NAME and TEXT. |
-| `fn grain_of(pkts: &[AncPacket]) -> Vec<u8>` | Gives the MXL grain of these ANC packets: their RFC 8331 payload from the Length field on (the SDK does not store the RTP header and the extended sequence number). |
+| `const FIXED: usize = 1 + (2 + 4) + (2 + 4) + (2 + 8) + 2 + 2` | The bytes of a record before its name and text: the format byte, SENDER, SEQUENCE, TIME, and the tag and length of NAME and TEXT. |
+| `fn grain_of(packets: &[AncPacket]) -> Vec<u8>` | Gives the MXL grain of these ANC packets: their RFC 8331 payload from the Length field on (the SDK (Software Development Kit) does not store the RTP header and … |
 | `fn chat_packets(payload: &[u8]) -> Vec<AncPacket>` | Gives the chat packets (50 / 02, good checksum) of an RFC 8331 payload. |
 | `fn grain_packets(grain: &[u8]) -> Vec<AncPacket>` | Gives the chat packets of one MXL grain (the payload from its Length field on). |
-| `fn cut(s: &str, max: usize) -> &str` | Cuts a string to at most `max` bytes, on a character. |
-| `struct Msg` | One chat line on the wire, as its metadata fields: who (SENDER, NAME), its number (SEQ), when (TIME) and what (TEXT; empty = presence). |
-| `fn encode(m: &Msg) -> Vec<u8>` | Gives the UDW of a chat line: the format byte, then SENDER, SEQ, TIME, NAME and (when there is text) TEXT. |
-| `fn decode(udw: &[u8]) -> Option<Msg>` | Reads the UDW of a chat line. |
+| `fn cut(text: &str, maximum_bytes: usize) -> &str` | Cuts a string to at most `max` bytes, on a character. |
+| `struct TimedRecord` | One chat line on the wire, as its metadata fields: who (SENDER, NAME), its number (SEQUENCE), when (TIME) and what (TEXT; empty = presence). |
+| `fn encode(timed_record: &TimedRecord) -> Vec<u8>` | Gives the UDW of a chat line: the format byte, then SENDER, SEQUENCE, TIME, NAME and (when there is text) TEXT. |
+| `fn decode(udw: &[u8]) -> Option<TimedRecord>` | Reads the UDW of a chat line. |
 | `fn caption_burst(text: &str) -> Vec<[u8; 2]>` | Gives the CEA-608 pairs of one caption row: roll-up 2 rows and a carriage return, then the text. |
-| `fn out_socket() -> std::io::Result<UdpSocket>` | Opens the generator's UDP socket: multicast TTL (WBS_AES67_TTL, default 16), loopback on, the host's interface. |
+| `fn out_socket() -> std::io::Result<UdpSocket>` | Opens the generator's UDP socket: multicast TTL (Time To Live; WBS_AES67_TTL, default 16), loopback on, the host's interface. |
 
 </details>
 
@@ -540,15 +615,17 @@ Crate [`wbs-anc`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tree/mai
 | `const anc` | [web/anc.ts](web/anc.ts) | The one state of the ANC face. |
 | `captionsRows(host)` | [web/captions-face.ts](web/captions-face.ts) | Draws the rows into the list: a new row comes at the foot, an old one goes from the top, and the others stay. |
 | `captionsHtml()` | [web/captions-face.ts](web/captions-face.ts) | Gives the HTML of the M5040C. |
-| `captionsClick(e, draw)` | [web/captions-face.ts](web/captions-face.ts) | Handles a click on the M5040C. |
-| `captionsApi(h)` | [web/captions-face.ts](web/captions-face.ts) | Gives the API call of an M5040C control, for the API hover. |
+| `captionsClick(clickEvent, draw)` | [web/captions-face.ts](web/captions-face.ts) | Handles a click on the M5040C. |
+| `captionsApi(hovered)` | [web/captions-face.ts](web/captions-face.ts) | Gives the API (Application Programming Interface) call of an M5040C control, for the API hover. |
 | `captionsTick(host)` | [web/captions-face.ts](web/captions-face.ts) | Writes only what moves between two draws. |
 | `const captions` | [web/captions.ts](web/captions.ts) | The one state of the captioner. |
-| `class AncView` | [web/index.ts](web/index.ts) | The ANC bucket in the XTM: draws the two modules and handles their clicks. |
+| `class AncView` | [web/index.ts](web/index.ts) | The ANC bucket in the XTM (Ward-Beck XTM console): draws the two modules and handles their clicks. |
+| `const scte` | [web/scte.ts](web/scte.ts) | – |
+| `class ScteView` | [web/scte.ts](web/scte.ts) | The view of the SCTE bucket. |
 
-`data-*` handles (the code looks for them): `data-acc`, `data-acc-row`, `data-acc-state`, `data-anc-addr`, `data-anc-chat`, `data-anc-clear`, `data-anc-edit`, `data-anc-gen`, `data-anc-me`, `data-anc-pick`, `data-anc-rx`, `data-anc-seat`, `data-anc-seat-name`, `data-anc-src`.
+`data-*` handles (the code looks for them): `data-acc`, `data-acc-row`, `data-acc-state`, `data-anc-addr`, `data-anc-chat`, `data-anc-clear`, `data-anc-edit`, `data-anc-gen`, `data-anc-me`, `data-anc-pick`, `data-anc-rx`, `data-anc-seat`, `data-anc-seat-name`, `data-anc-src`, `data-rack-align`, `data-scte-address`, `data-scte-choice`, `data-scte-heartbeat`, `data-scte-rx`, `data-scte-sequence`, `data-scte-sequencer`, `data-scte-signal`, `data-scte-splice`, `data-scte-text`, `data-scte-type`, `data-values`, `data-words`.
 
-`data-*` marks (the face writes them; the XTM's shell or CSS reads them): `data-rack-units`, `data-title`.
+`data-*` marks (the face writes them; the XTM's shell or CSS reads them): `data-card`, `data-rack-units`, `data-scte-break`, `data-scte-state`, `data-title`.
 <!-- /made:hooks -->
 
 ## Build with it
@@ -565,16 +642,16 @@ The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
 
 ```rust
 //! Writes one line of text as an ST 2110-40 payload, and reads it back.
-use wbs_anc_wire::{decode, encode, st2110_40::*, Msg};
+use wbs_anc_wire::{decode, encode, st2110_40::*, TimedRecord};
 
 fn main() {
-    let line = Msg { sender: 1, seq: 1, time_ms: 0, name: "STUDIO".into(), text: "STAND BY".into() };
+    let line = TimedRecord { sender: 1, sequence: 1, time_milliseconds: 0, name: "STUDIO".into(), text: "STAND BY".into() };
     let packet = AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&line) };
-    // These bytes go after the RTP header (st2110_40::rtp_header).
+    // These bytes go after the RTP (Real-time Transport Protocol) header (st2110_40::rtp_header).
     let bytes = payload(0, 0, &[packet]);
     let back = parse_payload(&bytes).expect("a whole payload");
     assert!(back.packets[0].checksum_ok);
-    assert_eq!(decode(&back.packets[0].pkt.udw), Some(line));
+    assert_eq!(decode(&back.packets[0].packet.udw), Some(line));
     println!("{} bytes, DID {:02X} SDID {:02X}", bytes.len(), TEXT_DID, CHAT_SDID);
 }
 ```
@@ -602,7 +679,7 @@ npm install && npx vite
 - **As a face**: the XTM mounts this repo as `ANC.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
 
   ```ts
-  mountLazy(ancStageEl, () => import('../ANC.WBSps.ca/web'), (m, el) => new m.AncView(el).build());
+  mountLazy(document.getElementById('scteStage'), () => import('../ANC.WBSps.ca/web/scte'), (loaded, element) => new loaded.ScteView(element).build());
   ```
 - **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
 <!-- /made:reuse -->
@@ -655,7 +732,7 @@ OK, WARN or FAIL, with the reasons on the line (hover it).
 
 The receiver also counts messages, repeats, OK, WARN, FAIL and RTP sequence gaps, shows the open break and its clock, and lists the other DID / SDID that came on the stream. The judge (`rust/src/scte.rs` `Judge`) holds no socket and no clock: its tests run on messages.
 
-API: `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}}`. An install profile that allows no transmitter refuses the generator's orders.
+API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}}`. An install profile that allows no transmitter refuses the generator's orders.
 
 ## Closed captions
 
@@ -702,6 +779,36 @@ POST /api/captions   {"enable": true, "send": false, "src": "<MXL flow>", "size"
 | SEND | The captions to the network too. |
 | CAPTIONS | The rows, newest at the foot, with the time that each was said (UTC). CLEAR takes them away. |
 
+## Intercom receivers and the other request bodies
+
+Each M7886 announcer turret and each M7880 panel has a read-only ANC receiver. It shows the last chat line, metadata
+or caption from its address. SDP means Session Description Protocol; SAP means Session Announcement Protocol.
+
+`POST /api/anc` takes one or more of these objects:
+
+| Object | Keys |
+|---|---|
+| `gen` | `enable`, `tc`, `cc`, `meta`, `meters`, `art`, `caption`, `text`, `port` |
+| `rx` | `enable`, `src`, `group`, `port`, `clear` |
+| `chat` | `enable`, `mxl`, `name`, `line`, `seats`, `clear` |
+| `say` | `id`, `to`, `text` (spoken words from a captioner) |
+| `panels` | `{"<id>": {"addr", "line", "to"}}`, with `<id>` `stn1` … `stn8` or `pnl1` … `pnl8` |
+
+## MIDI 2.0
+
+The draft profile is [midi/README.md](midi/README.md) and [midi/profile.json](midi/profile.json) (generated): `anc`
+(bucket MOIP, profile `7D 00 00 10 01`) and `captions` (bucket MXL, profile `7D 00 00 11 01`). The SCTE modules have
+no parameters in the profile. MIDI means Musical Instrument Digital Interface.
+
+## Install and deploy
+
+This repository does not install alone.
+
+- **Engine:** build the Audio Tap, which contains these crates (`modules/ANC.WBSps.ca`). Start the new Tap.
+- **Face:** the XTM build (`npm run build` in the XTM) contains it. The XTM maintainer publishes the XTM with
+  `python3 deploy.py`.
+- **MXL data flows** need libmxl on the computer of the Tap. **Captions** download a Whisper model at the first use.
+
 ## MXL
 
 The room writes each talker's chat ANC as an MXL data flow (issue #1: "ANC being written and created as MXL flows"):
@@ -737,13 +844,15 @@ The packets were written from RFC 8331, ST 12-2 and CEA-708 only. The
 | `rust/src/chat.rs` | The M5040T chat room: the line's UDW, the seats, the repeats, the log, the transcript and the MXL data flows |
 | `rust/src/store.rs` | The settings in `anc.json` |
 | `rust/wire/` | The wire format, a library that both crates use: the timed record, the CEA-608 pairs, the MXL grain |
-| `rust/captions/` | The M5040C: `hear.rs` (audio), `stt.rs` (its loop), `send.rs` (ANC out and back). It writes down one flow; the intercom has the C303s ([Captioner](https://github.com/WardBeckSystems/C303-Captioner.WBSps.ca)) |
+| `rust/captions/` | The M5040C: `hear.rs` (audio), `speech_to_text.rs` (its loop), `send.rs` (ANC out and back). It writes down one flow; the intercom has the C303s ([Captioner](https://github.com/WardBeckSystems/C303-Captioner.WBSps.ca)) |
 | `rust/speech/` | Speech to text as a library, for the M5040C and each C303: `cut.rs` (phrases), `whisper.rs`, `decoder.rs` (its words, one at a time), `model.rs` (the download), `rows.rs` (caption rows) |
 | `rust/wire/` `queue.rs` | What a captioner has to send: timed records and CEA-608, 25 times a second |
 | `rust/wire/src/st2110_40.rs` | The RFC 8331 writer and reader (10-bit words, parity, checksum, RTP), ATC and CDP |
 | `rust/src/art.rs` | The moving ASCII art of the ART key |
 | `rust/src/plugin.rs` | The plugin for the Tap host: the route, the devices and the parameters |
 | `rust/build.rs` | Writes the plugin's endpoint catalogue |
+| `rust/src/panels.rs` | The ANC receivers of the intercom: eight announcer turrets (`stn1` … `stn8`) and eight panels (`pnl1` … `pnl8`), `GET /api/anc/panels` |
+| `rust/src/direct.rs` | The lines that go to one person of the intercom (`say`) |
 | `web/index.ts` | The face: the M5040G, M5040R and M5040T modules and their clicks |
 | `web/anc.ts` | The face's state: the poll of `GET /api/anc` and the `POST`s |
 | `web/captions-face.ts`, `web/captions.ts` | The M5040C module, and its state (the loudness chart reads it too) |

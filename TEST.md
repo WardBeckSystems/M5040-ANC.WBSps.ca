@@ -16,13 +16,15 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 | `cargo test -p wbs-captions` | A phrase has the time that it was said; silence and a click give nothing; long speech is cut at a quiet place and nothing is lost; the change to 16 kHz keeps the level at 44.1, 48 and 96 kHz; the rows are max. 32 characters, in time, and go after five minutes; a row's ANC record goes out five times with its time and comes back as a reception, and its CEA-608 pairs spell it; what Whisper repeats is said once; the schemas and the POST body. |
 | `WBS_WHISPER=<model folder> WBS_SPEECH=<16 kHz mono 16-bit wav> cargo test --release -p wbs-captions -- --ignored --nocapture` | The real model on real speech, its time for each size of phrase, and that the decoder with a memory gives candle's scores (not automatic: it needs the 290 MB model) |
 | `WBS_MXL_SO=$PWD/MXL-SDK/build/Linux-Clang-Release/lib/libmxl.so cargo test -p wbs-mxl-sdk` (in the Tap) | Through libmxl itself: an ANC grain written into a `video/smpte291` data flow (its flow_def, its fixed id, the flow listed) is read back, cut to its Length, after the head only. It skips when libmxl does not load. |
-| The XTM, headless, on MOIP → ANC | 4 modules (M5040G, M5040R, M5040T, M5040C): one `.anc-gen`, one `.anc-rx`, one `.anc-chat` with six `.anc-seat` rows, the MXL key, the SEAT ring and one picked row |
-| The XTM, headless, on CONTROL → SCTE | 4 modules show (M5041S, M5041T, M5041P, M5041B) and M5041R is in the rack: 9 knobs, 24 square push buttons, one large red AD START, 13 silkscreen headings |
+| The XTM, headless, on CAPTIONING → ANC | 4 modules (M5040G, M5040R, M5040T, M5040C): one `.anc-gen`, one `.anc-rx`, one `.anc-chat` with six `.anc-seat` rows, the MXL key, the SEAT ring and one picked row |
+| The XTM, headless, on CAPTIONING → SCTE | 4 modules show (M5041S, M5041T, M5041P, M5041B) and M5041R is in the rack: 9 knobs, 24 square push buttons, one large red AD START, 13 silkscreen headings |
 | `GET /api/anc` (only when the Tap answers) | The keys `gen`, `rx`, `chat`, `sources` |
+| `GET /api/captions` (only when the Tap answers) | The keys `enable`, `state`, `rows` |
+| `cargo test -p wbs-anc-wire`, `cargo test -p wbs-speech` | The wire format library and the speech library |
 
 ## Test by hand
 
-1. Open MOIP → ANC. On the M5040G, push SEND. Make sure that the lamp comes on green and TC100 UTC runs.
+1. Open CAPTIONING → ANC. On the M5040G, push SEND. Make sure that the lamp comes on green and TC100 UTC runs.
 2. On the M5040R, click SOURCE and pick M5040G (THIS TAP). Make sure that RECEIVE comes on and the timecode follows
    the generator's.
 3. Make sure that the caption and the metadata show, and DID SDID lists 6060 ATC TIMECODE, 6101 CEA-708 CDP and
