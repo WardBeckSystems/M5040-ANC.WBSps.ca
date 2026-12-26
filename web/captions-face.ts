@@ -18,6 +18,7 @@ import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../.
 import { racks } from '../../src/audio/engine/racks';
 import { captions } from './captions';
 import type { CaptionRow } from './api-types';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The characters of a screen, of a time, and of a caption row (a CEA-608 row). */
 const SCREEN_COLUMNS = 16, TIME_COLUMNS = 8, ROW_COLUMNS = 32;
@@ -28,8 +29,6 @@ const ROWS = 24;
 /** The names of the languages. Why: the Tap gives Whisper's codes. */
 const LANGUAGE_NAMES: Record<string, string> = { en: 'ENGLISH', fr: 'FRANCAIS', es: 'ESPANOL', de: 'DEUTSCH', it: 'ITALIANO', pt: 'PORTUGUES', nl: 'NEDERLANDS', sv: 'SVENSKA', pl: 'POLSKI', uk: 'UKRAINIAN', ja: 'JAPANESE', zh: 'CHINESE' };
 
-/** Escapes text for HTML (HyperText Markup Language). */
-const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** The last error of a POST. */
 let failed = '';
 
@@ -43,8 +42,8 @@ function stateText(): [string, 'red' | 'green' | 'yellow'] {
   return [reply.state.toUpperCase(), reply.state === 'off' ? 'red' : reply.state === 'loading' ? 'yellow' : 'green'];
 }
 
-/** Gives the HTML of one caption row: the time that it was said, and the words. */
-const rowHtml = (row: CaptionRow): string => `<div class="anc-log-row acc-row" title="${escapeHtml(`${row.tc} UTC: ${row.text}${row.heard ? ` (received as ANC ${(row.heard - row.end).toFixed(1)} s after its last word)` : ' (not received as ANC)'}`)}">${dotName(row.tc, TIME_COLUMNS, '', row.heard ? 'green' : 'red')}${dotName(row.text, ROW_COLUMNS, '', row.heard ? 'green' : 'red')}</div>`;
+/** Gives the HTML (HyperText Markup Language) of one caption row: the time that it was said, and the words. */
+const rowHtml = (row: CaptionRow): string => `<div class="anc-log-row acc-row" title="${escapeMarkup(`${row.tc} UTC: ${row.text}${row.heard ? ` (received as ANC ${(row.heard - row.end).toFixed(1)} s after its last word)` : ' (not received as ANC)'}`)}">${dotName(row.tc, TIME_COLUMNS, '', row.heard ? 'green' : 'red')}${dotName(row.text, ROW_COLUMNS, '', row.heard ? 'green' : 'red')}</div>`;
 
 /**
  * Draws the rows into the list: a new row comes at the foot, an old one goes from the top, and the others stay.
@@ -83,7 +82,7 @@ export function captionsRows(host: HTMLElement): void {
 export function captionsHtml(): string {
   const reply = captions.c;
   const key = (on: boolean, action: string, label: string, title: string) =>
-    `<button type="button" class="wbs-key${on ? ' active' : ''}" data-acc="${action}" aria-pressed="${on}" title="${escapeHtml(title)}">${label}</button>`;
+    `<button type="button" class="wbs-key${on ? ' active' : ''}" data-acc="${action}" aria-pressed="${on}" title="${escapeMarkup(title)}">${label}</button>`;
   const hears = !!reply && reply.enable && reply.dbfs > -50;
   const fault = failed || reply?.error || '';
   const live = !!reply && reply.enable && !!reply.src && (reply.state === 'listening' || reply.state === 'writing');
@@ -95,8 +94,8 @@ export function captionsHtml(): string {
     <div class="wbs-mod-does">CLOSED CAPTIONS</div>
     <div class="acc-set${reply ? '' : ' ir-idle'}">
       <div class="wbs-mod-grp" data-title="INPUT"><div class="anc-row"><i class="anc-lamp${hears ? ' lit' : ''}" title="${reply ? `${reply.dbfs} dBFS` : ''}"></i>
-        <span class="anc-screen" data-acc="src" role="button" tabindex="0" title="${escapeHtml(reply ? `${reply.src_label || reply.src || 'No input'}: click to pick what it listens to` : '')}">${dotName(reply ? reply.src_label || reply.src || 'NO INPUT' : 'NO TAP', SCREEN_COLUMNS, '', hears ? 'green' : 'red')}</span></div></div>
-      <div class="wbs-mod-grp" data-title="${stateWords === 'OFF' ? 'SPEECH TO TEXT' : 'WHISPER'}"><div class="anc-row"><i class="anc-lamp${fault ? ' bad' : live ? ' lit' : ''}" title="${escapeHtml(fault || (reply ? `${reply.lag_s} s from the last word to the text${reply.dropped ? `, ${reply.dropped} phrases lost: take a smaller model` : ''}` : ''))}"></i>
+        <span class="anc-screen" data-acc="src" role="button" tabindex="0" title="${escapeMarkup(reply ? `${reply.src_label || reply.src || 'No input'}: click to pick what it listens to` : '')}">${dotName(reply ? reply.src_label || reply.src || 'NO INPUT' : 'NO TAP', SCREEN_COLUMNS, '', hears ? 'green' : 'red')}</span></div></div>
+      <div class="wbs-mod-grp" data-title="${stateWords === 'OFF' ? 'SPEECH TO TEXT' : 'WHISPER'}"><div class="anc-row"><i class="anc-lamp${fault ? ' bad' : live ? ' lit' : ''}" title="${escapeMarkup(fault || (reply ? `${reply.lag_s} s from the last word to the text${reply.dropped ? `, ${reply.dropped} phrases lost: take a smaller model` : ''}` : ''))}"></i>
         <span data-acc-state>${dotName(fault && reply?.state !== 'download' ? fault : stateWords, SCREEN_COLUMNS, '', fault ? 'red' : ink)}</span></div></div>
       <div class="wbs-mod-grp" data-title="MODEL"><span class="anc-screen" data-acc="size" role="button" tabindex="0" title="A larger model hears better and works harder">${dotName(reply ? `${reply.size} ${model?.here ? '' : `${model?.mb} MB`}`.trim() : ' ', SCREEN_COLUMNS, '', 'red')}</span></div>
       <div class="wbs-mod-grp" data-title="LANGUAGE"><span class="anc-screen" data-acc="lang" role="button" tabindex="0" title="The language that is spoken">${dotName(reply ? LANGUAGE_NAMES[reply.lang] ?? reply.lang : ' ', SCREEN_COLUMNS, '', 'red')}</span></div>

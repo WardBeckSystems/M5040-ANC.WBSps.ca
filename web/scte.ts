@@ -24,6 +24,7 @@ import { patchRack } from '../../src/modules/rack-patch';
 import { ELMA_KNOB } from '../../src/modules/elma-knob';
 import { installKnobLaw } from '../../src/modules/knob-drag';
 import './scte.css';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 const DAEMON = tapBase();
 
@@ -51,7 +52,6 @@ const fresh = (): Scte => ({
 /** The settings of the splice and signal faces: kept in the page, sent with each order. */
 const choice = { breakSeconds: 30, preRoll: 4000, autoReturn: true, typeIdentifier: 0x30, signalSeconds: 30, upid: '' };
 
-const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 
 /** The state of the face: the last reply, the poll and the listeners. Why: the face redraws only when the reply changes. */
 class ScteState {
@@ -91,8 +91,8 @@ export const scte = new ScteState();
 
 /** A momentary order: a square push button cap, its word in silkscreen beside it. A click on the word presses the cap too. */
 const push = (on: boolean, data: string, word: string, title: string, disabled = false): string =>
-  `<label class="scte-push" title="${escapeHtml(title)}"><button type="button" class="wbs-key${on ? ' active' : ''}" ${data} aria-pressed="${on}" aria-label="${word}"${disabled ? ' disabled' : ''}></button><span>${word}</span></label>`;
-const lamp = (state: 'lit' | 'bad' | '', title: string): string => `<i class="scte-lamp${state ? ` ${state}` : ''}" title="${escapeHtml(title)}"></i>`;
+  `<label class="scte-push" title="${escapeMarkup(title)}"><button type="button" class="wbs-key${on ? ' active' : ''}" ${data} aria-pressed="${on}" aria-label="${word}"${disabled ? ' disabled' : ''}></button><span>${word}</span></label>`;
+const lamp = (state: 'lit' | 'bad' | '', title: string): string => `<i class="scte-lamp${state ? ` ${state}` : ''}" title="${escapeMarkup(title)}"></i>`;
 const seconds = (value: number): string => (value >= 60 ? `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, '0')}` : `${Math.round(value)} S`);
 
 /** A silkscreen group heading with its ruled line. */
@@ -120,10 +120,10 @@ function knob(data: string, legend: string, words: string[], position: number, t
     return `<path d="M${inner.join(' ')}L${outer.join(' ')}"/>${positions === 2 ? `<text x="${left}" y="${top}">${word}</text>` : ''}`;
   }).join('');
   const angle = detentAngle(position, positions);
-  return `<div class="scte-knob" title="${escapeHtml(title)}"><b class="scte-legend">${legend}</b>
+  return `<div class="scte-knob" title="${escapeMarkup(title)}"><b class="scte-legend">${legend}</b>
     <div class="wr-pan" style="--rot:${angle}deg"><svg class="scte-scale" viewBox="0 0 100 100" aria-hidden="true">${marks}</svg>${ELMA_KNOB}
-      <input type="range" class="wr-mix-pan" ${data} min="0" max="${positions - 1}" step="1" value="${position}" data-words="${escapeHtml(words.join('|'))}" aria-label="${legend}" aria-valuetext="${escapeHtml(shown)}"${disabled ? ' disabled' : ''}></div>
-    <output>${escapeHtml(shown)}</output></div>`;
+      <input type="range" class="wr-mix-pan" ${data} min="0" max="${positions - 1}" step="1" value="${position}" data-words="${escapeMarkup(words.join('|'))}" aria-label="${legend}" aria-valuetext="${escapeMarkup(shown)}"${disabled ? ' disabled' : ''}></div>
+    <output>${escapeMarkup(shown)}</output></div>`;
 }
 
 /** A two-position knob: OFF and ON. */
@@ -199,7 +199,7 @@ function signalHtml(): string {
   return signalModule('M5041T', 'SCTE Signal', 'SCTE SIGNAL', COMMERCIAL,
     `<div class="scte-knobs">${selectorKnob('data-scte-choice="signalSeconds"', 'LENGTH', [0, 15, 30, 60, 120, 300, 1800, 3600], choice.signalSeconds, (value) => (value ? seconds(value) : 'NOT TOLD'), 'Segmentation length', !scte.online)}</div>`, 0x30)
     + signalModule('M5041P', 'SCTE Programme', 'SCTE PROGRAMME', PROGRAMME,
-      `<label class="scte-field">${heading('UPID')}<input data-scte-text="upid" value="${escapeHtml(choice.upid)}" maxlength="60" placeholder="AD-ID OR URN (OPTIONAL)" aria-label="UPID (Unique Program Identifier)"/></label>`);
+      `<label class="scte-field">${heading('UPID')}<input data-scte-text="upid" value="${escapeMarkup(choice.upid)}" maxlength="60" placeholder="AD-ID OR URN (OPTIONAL)" aria-label="UPID (Unique Program Identifier)"/></label>`);
 }
 
 /** The M5041B break sequencer and the heartbeat. */
@@ -218,7 +218,7 @@ function breaksHtml(): string {
       ${selectorKnob('data-scte-sequence="every_seconds"', 'EVERY', [30, 60, 120, 180, 300, 600, 900, 1800], sequencer.every_seconds, seconds, 'A break each EVERY seconds', !scte.online)}
     </div></div>
     <div class="wbs-mod-grp${idle}">${heading('SENT')}</div>
-    <div class="wbs-mod-grp scte-log${idle}" aria-label="Sent">${generator.log.slice(0, 5).map((line) => `<div>${escapeHtml(line)}</div>`).join('') || '<div class="scte-none">NOTHING SENT</div>'}</div>
+    <div class="wbs-mod-grp scte-log${idle}" aria-label="Sent">${generator.log.slice(0, 5).map((line) => `<div>${escapeMarkup(line)}</div>`).join('') || '<div class="scte-none">NOTHING SENT</div>'}</div>
     <div class="wbs-mod-does">SCTE BREAKS</div></section>`;
 }
 
@@ -229,14 +229,14 @@ function receiverHtml(): string {
   const open = receiver.break;
   const clock = open ? `IN BREAK #${open.event_identifier}  ${seconds(open.seconds_run)}${open.seconds_expected ? ` OF ${seconds(open.seconds_expected)}` : ''}` : 'IN PROGRAMME';
   const share = open && open.seconds_expected ? Math.min(100, (open.seconds_run / open.seconds_expected) * 100) : open ? 100 : 0;
-  const rows = receiver.events.slice(0, 12).map((event) => `<div class="scte-event scte-${event.verdict}" title="${escapeHtml(event.reasons.join('\n') || 'no findings')}">
-      <b>${event.verdict === 'ok' ? 'OK' : event.verdict === 'warn' ? 'WARN' : 'FAIL'}</b><span>${event.message_number === null ? '' : `#${event.message_number} `}${escapeHtml(event.summary)}</span>
-      ${event.reasons.map((reason) => `<small>${escapeHtml(reason)}</small>`).join('')}</div>`).join('');
+  const rows = receiver.events.slice(0, 12).map((event) => `<div class="scte-event scte-${event.verdict}" title="${escapeMarkup(event.reasons.join('\n') || 'no findings')}">
+      <b>${event.verdict === 'ok' ? 'OK' : event.verdict === 'warn' ? 'WARN' : 'FAIL'}</b><span>${event.message_number === null ? '' : `#${event.message_number} `}${escapeMarkup(event.summary)}</span>
+      ${event.reasons.map((reason) => `<small>${escapeMarkup(reason)}</small>`).join('')}</div>`).join('');
   return `<section class="wbs-mod ir-mod scte-mod scte-rx" data-rack-units="4" style="--rack-units:4" data-card="SCTE Receiver" aria-label="M5041R SCTE receiver" title="M5041R: reads SCTE 104 triggers and judges them">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M5041R</span></div>
     <div class="wbs-mod-grp${idle}"><div class="scte-row">${lamp(receiver.error ? 'bad' : live ? 'lit' : '', receiver.error || (live ? 'packets come' : 'no packets'))}
       ${switchKnob('data-scte-rx="enable"', 'RECEIVE', receiver.enable, 'Join the stream and judge each SCTE 104 packet', !scte.online)}
-      <input class="scte-address" data-scte-address value="${escapeHtml(receiver.group ? `${receiver.group}:${receiver.port}` : '')}" aria-label="Group and port" title="The stream: group:port (this Tap's own generator is the default)" placeholder="GROUP:PORT"/>
+      <input class="scte-address" data-scte-address value="${escapeMarkup(receiver.group ? `${receiver.group}:${receiver.port}` : '')}" aria-label="Group and port" title="The stream: group:port (this Tap's own generator is the default)" placeholder="GROUP:PORT"/>
       ${push(false, 'data-scte-rx="clear"', 'CLEAR', 'Forget the log and the counts', !scte.online)}</div></div>
     <div class="wbs-mod-grp${idle} scte-counts">
       <span title="SCTE 104 messages judged (repeats not counted)">MESSAGES <b>${receiver.messages}</b></span><span title="Repeats of a message just judged">REPEATS <b>${receiver.repeats}</b></span>
@@ -247,7 +247,7 @@ function receiverHtml(): string {
     <div class="wbs-mod-does">SCTE RECEIVER</div></section>`;
 }
 
-/** The view of the SCTE bucket. Why: the XTM (src/app.ts) mounts it on its own page. */
+/** The view of the SCTE bucket. Why: the XTM (Ward-Beck XTM console; src/app.ts) mounts it on its own page. */
 export class ScteView {
   /** A hand is on a knob: the face waits to redraw, so that the knob under the hand stays. */
   private held = false;
@@ -354,7 +354,7 @@ export class ScteView {
     }
   }
 
-  /** What the API hover shows for an element of the face. */
+  /** What the API (Application Programming Interface) hover shows for an element of the face. */
   private apiOf(element: Element): ApiTarget | null {
     if (!element.closest('.scte-mod')) return null;
     const does = 'SCTE 104 triggers over ST 2110-40 ancillary data (DID 41 / SDID 07): generators and a receiver that judges each trigger';

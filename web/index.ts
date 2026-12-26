@@ -54,10 +54,8 @@ import { racks } from '../../src/audio/engine/racks';
 import { captionsHtml, captionsClick, captionsApi, captionsTick, captionsRows } from './captions-face';
 import { captions } from './captions';
 import { anc, say, setSeat, SEATS, type ChatSeat } from './anc';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
-/** Escapes text for HTML (HyperText Markup Language). Why: names and captions come from the network. */
-const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** The characters in a screen row. Why: the screens and art.rs use 16 columns. */
 const SCREEN_COLUMNS = 16;
 /** Gives a caption or the metadata as two rows of the screen. Why: both screens show two rows. */
@@ -91,9 +89,9 @@ const ADDRESS_COLUMNS = 24;
 /** The row of the room that SEAT and ADDRESS show: 0 = me, 1-5 = the talkers' seats. Why: the face's own choice, not the Tap's. */
 let picked = 0;
 
-/** Gives the HTML of a latching key. Why: each key of both modules has the same markup. */
+/** Gives the HTML (HyperText Markup Language) of a latching key. Why: each key of both modules has the same markup. */
 function key(on: boolean, data: string, label: string, title: string, disabled = false): string {
-  return `<button type="button" class="wbs-key${on ? ' active' : ''}" ${data} aria-pressed="${on}" title="${escapeHtml(title)}"${disabled ? ' disabled' : ''}>${label}</button>`;
+  return `<button type="button" class="wbs-key${on ? ' active' : ''}" ${data} aria-pressed="${on}" title="${escapeMarkup(title)}"${disabled ? ' disabled' : ''}>${label}</button>`;
 }
 
 /** Gives the HTML of the M5040G. Why: render() draws it from the last reply. */
@@ -106,7 +104,7 @@ function generatorHtml(): string {
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M5040G</span></div>
     <div class="wbs-mod-does">ANC GENERATOR</div>
     <div class="wbs-mod-grp${idle}">
-      <div class="anc-row"><i class="anc-lamp${live ? ' lit' : generator.error ? ' bad' : ''}" title="${escapeHtml(generator.error || (live ? `sending to ${generator.dest}` : 'not sending'))}"></i>
+      <div class="anc-row"><i class="anc-lamp${live ? ' lit' : generator.error ? ' bad' : ''}" title="${escapeMarkup(generator.error || (live ? `sending to ${generator.dest}` : 'not sending'))}"></i>
         ${key(generator.enable, 'data-anc-gen="enable"', 'SEND', generator.enable ? `Sending ST 2110-40 to ${generator.dest}, ${generator.frames} frames: press to stop` : 'Send ST 2110-40 ancillary data, one packet a frame, announced over SAP')}</div>
     </div>
     <div class="wbs-mod-grp${idle}"><div class="wbs-keys" style="--wbs-keys:5">
@@ -118,10 +116,10 @@ function generatorHtml(): string {
     </div></div>
     <div class="wbs-mod-grp${idle}" data-title="TC100 UTC" title="TC100 UTC, the TCG's: ATC (DID 60 / 60, line 9), 100 packets a second">${dotName(tc, SCREEN_COLUMNS, '', live && generator.tc ? 'green' : 'red')}</div>
     <div class="wbs-mod-grp${idle}" data-title="CAPTION">
-      <span class="anc-screen" data-anc-edit="caption" role="button" tabindex="0" title="${escapeHtml(`${generator.caption || 'No caption'}: click to type the caption`)}">${two((generator.art || generator.meters) && generator.cap_now ? generator.cap_now : generator.caption || 'NONE')}</span>
+      <span class="anc-screen" data-anc-edit="caption" role="button" tabindex="0" title="${escapeMarkup(`${generator.caption || 'No caption'}: click to type the caption`)}">${two((generator.art || generator.meters) && generator.cap_now ? generator.cap_now : generator.caption || 'NONE')}</span>
     </div>
     <div class="wbs-mod-grp${idle}" data-title="METADATA">
-      <span class="anc-screen" data-anc-edit="text" role="button" tabindex="0" title="${escapeHtml(generator.text ? `${generator.text}: click to type the metadata` : generator.song ? `${generator.song}: the song playing, sent as metadata; click to type your own` : 'No song playing: click to type the metadata')}">${two((generator.art || generator.meters) && generator.meta_now ? generator.meta_now : generator.text || generator.song || 'NO SONG')}</span>
+      <span class="anc-screen" data-anc-edit="text" role="button" tabindex="0" title="${escapeMarkup(generator.text ? `${generator.text}: click to type the metadata` : generator.song ? `${generator.song}: the song playing, sent as metadata; click to type your own` : 'No song playing: click to type the metadata')}">${two((generator.art || generator.meters) && generator.meta_now ? generator.meta_now : generator.text || generator.song || 'NO SONG')}</span>
     </div>
   </section>`;
 }
@@ -136,17 +134,17 @@ function receiverHtml(): string {
   const lampTitle = !receiver.enable ? 'not receiving' : coming ? `${receiver.pps} packets a second from ${receiver.from} (PT ${receiver.pt})${errors ? `, ${errors} errors` : ''}` : receiver.error || `nothing from ${receiver.group}:${receiver.port}`;
   const dids = receiver.dids.map((identifier) => {
     const lit = identifier.age_s >= 0 && identifier.age_s < 1.5;
-    return `<div class="anc-did" title="${escapeHtml(`DID ${identifier.did} SDID ${identifier.sdid}: ${identifier.name}, line ${identifier.line}, ${identifier.count} packets`)}"><i class="anc-lamp${lit ? ' lit' : ''}"></i>${dotName(`${identifier.did.slice(2)}${identifier.sdid.slice(2)} ${identifier.name}`, SCREEN_COLUMNS, '', lit ? 'green' : 'red')}</div>`;
+    return `<div class="anc-did" title="${escapeMarkup(`DID ${identifier.did} SDID ${identifier.sdid}: ${identifier.name}, line ${identifier.line}, ${identifier.count} packets`)}"><i class="anc-lamp${lit ? ' lit' : ''}"></i>${dotName(`${identifier.did.slice(2)}${identifier.sdid.slice(2)} ${identifier.name}`, SCREEN_COLUMNS, '', lit ? 'green' : 'red')}</div>`;
   }).join('');
-  const errorLamp = (errorCount: number, label: string, title: string) => `<span class="anc-err${errorCount ? ' bad' : ''}" title="${escapeHtml(`${title}: ${errorCount}`)}"><i class="anc-lamp${errorCount ? ' bad' : ''}"></i>${label}</span>`;
+  const errorLamp = (errorCount: number, label: string, title: string) => `<span class="anc-err${errorCount ? ' bad' : ''}" title="${escapeMarkup(`${title}: ${errorCount}`)}"><i class="anc-lamp${errorCount ? ' bad' : ''}"></i>${label}</span>`;
   return `<section class="wbs-mod ir-mod anc-mod anc-rx" data-rack-units="2" style="--rack-units:2" aria-label="M5040R ANC receiver">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M5040R</span></div>
     <div class="wbs-mod-does">ANC RECEIVER</div>
     <div class="wbs-mod-grp${idle}" data-title="SOURCE">
-      <span class="anc-screen" data-anc-src role="button" tabindex="0" title="${escapeHtml(`${sourceName} (${receiver.group}:${receiver.port}): click to pick an ST 2110-40 stream`)}">${dotName(sourceName, SCREEN_COLUMNS, '', coming ? 'green' : 'red')}</span>
+      <span class="anc-screen" data-anc-src role="button" tabindex="0" title="${escapeMarkup(`${sourceName} (${receiver.group}:${receiver.port}): click to pick an ST 2110-40 stream`)}">${dotName(sourceName, SCREEN_COLUMNS, '', coming ? 'green' : 'red')}</span>
     </div>
     <div class="wbs-mod-grp${idle}">
-      <div class="anc-row"><i class="anc-lamp${coming ? (errors ? ' bad' : ' lit') : ''}" title="${escapeHtml(lampTitle)}"></i>
+      <div class="anc-row"><i class="anc-lamp${coming ? (errors ? ' bad' : ' lit') : ''}" title="${escapeMarkup(lampTitle)}"></i>
         ${key(receiver.enable, 'data-anc-rx="enable"', 'RECEIVE', receiver.enable ? 'Receiving: press to leave the stream' : 'Join the stream and read its ancillary data')}</div>
     </div>
     <div class="wbs-mod-grp${idle}" data-title="TIMECODE">${dotName(receiver.timecode || '--:--:--:--', SCREEN_COLUMNS, '', coming && receiver.timecode ? 'green' : 'red')}</div>
@@ -163,7 +161,7 @@ function receiverHtml(): string {
 function seatRow(rowIndex: number, name: string, line: string, lit: boolean, live: boolean, title: string): string {
   const me = rowIndex === 0;
   const nameAttributes = me ? ' data-anc-me="name" role="button" tabindex="0" title="My name: click to rename"' : ` data-anc-seat-name="${rowIndex - 1}" role="button" tabindex="0" title="Seat ${rowIndex + 1}'s label: click to type it"`;
-  return `<div class="anc-seat${me ? ' anc-me' : ''}${rowIndex === picked ? ' anc-picked' : ''}" ${me ? 'data-anc-pick="0"' : `data-anc-seat="${rowIndex - 1}" role="button" tabindex="0"`} title="${escapeHtml(title)}">
+  return `<div class="anc-seat${me ? ' anc-me' : ''}${rowIndex === picked ? ' anc-picked' : ''}" ${me ? 'data-anc-pick="0"' : `data-anc-seat="${rowIndex - 1}" role="button" tabindex="0"`} title="${escapeMarkup(title)}">
     <i class="anc-lamp anc-seat-lamp${lit ? ' lit' : ''}"></i>
     <span class="anc-screen anc-seat-name"${nameAttributes}>${dotName(name || (me ? 'ME' : '—'), NAME_COLUMNS, '', 'yellow')}</span>
     <span class="anc-screen anc-seat-line"${me ? ' data-anc-me="line" role="button" tabindex="0" title="Click to type a line"' : ''}>${dotName(line || ' ', LINE_COLUMNS, '', lit || (me && live) ? 'green' : 'red')}</span>
@@ -205,7 +203,7 @@ function chatHtml(): string {
   const log = chat.lines.slice(-LOG_ROWS).map((line) => {
     const who = (line.name || '?').slice(0, NAME_COLUMNS);
     const ink = line.seat === 0 ? 'green' : 'red';
-    return `<div class="anc-log-row" title="${escapeHtml(`${line.tc} UTC, ${line.name} (sender ${line.sender}, line ${line.seq}): ${line.text}`)}">${dotName(line.tc.slice(0, 8), 8, '', ink)}${dotName(`${who}:${line.text}`, NAME_COLUMNS + LINE_COLUMNS, '', ink)}</div>`;
+    return `<div class="anc-log-row" title="${escapeMarkup(`${line.tc} UTC, ${line.name} (sender ${line.sender}, line ${line.seq}): ${line.text}`)}">${dotName(line.tc.slice(0, 8), 8, '', ink)}${dotName(`${who}:${line.text}`, NAME_COLUMNS + LINE_COLUMNS, '', ink)}</div>`;
   }).join('');
   // ADDRESS: the picked seat's address, or mine (green) on ME.
   const pickedSeat = picked > 0 ? chat.seats[picked - 1] : undefined;
@@ -220,14 +218,14 @@ function chatHtml(): string {
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M5040T</span></div>
     <div class="wbs-mod-does">ANC CHAT</div>
     <div class="wbs-mod-grp${idle}">
-      <div class="anc-row"><i class="anc-lamp${live ? ' lit' : why ? ' bad' : ''}" title="${escapeHtml(why || (live ? `in the room: ${chat.sent} packets sent to ${chat.dest}` : 'out of the room'))}"></i>
+      <div class="anc-row"><i class="anc-lamp${live ? ' lit' : why ? ' bad' : ''}" title="${escapeMarkup(why || (live ? `in the room: ${chat.sent} packets sent to ${chat.dest}` : 'out of the room'))}"></i>
         ${key(chat.enable, 'data-anc-chat="enable"', 'CHAT', chat.enable ? 'In the room: press to leave' : 'Join the room: send my presence and listen to the five seats')}</div>
-      <div class="anc-row"><i class="anc-lamp${chat.mxl_on && chat.enable && !chat.mxl_error ? ' lit' : chat.mxl && chat.mxl_error ? ' bad' : ''}" title="${escapeHtml(mxlTitle)}"></i>
+      <div class="anc-row"><i class="anc-lamp${chat.mxl_on && chat.enable && !chat.mxl_error ? ' lit' : chat.mxl && chat.mxl_error ? ' bad' : ''}" title="${escapeMarkup(mxlTitle)}"></i>
         ${key(chat.mxl_on, 'data-anc-chat="mxl"', 'MXL', mxlTitle, on && !chat.mxl_loaded)}</div>
     </div>
     <div class="anc-seat-set${idle}">${stepHtml('SEAT', 'anc-seat', 'M5040T seat')}
       <div class="wbs-mod-grp" data-title="ADDRESS">
-        <span class="anc-screen anc-two" ${picked === 0 ? '' : 'data-anc-addr role="button" tabindex="0" '}title="${escapeHtml(addressTitle)}">${dotName(addressFirstRow, ADDRESS_COLUMNS, '', addressInk)}${dotName(addressSecondRow || ' ', ADDRESS_COLUMNS, '', addressInk)}</span>
+        <span class="anc-screen anc-two" ${picked === 0 ? '' : 'data-anc-addr role="button" tabindex="0" '}title="${escapeMarkup(addressTitle)}">${dotName(addressFirstRow, ADDRESS_COLUMNS, '', addressInk)}${dotName(addressSecondRow || ' ', ADDRESS_COLUMNS, '', addressInk)}</span>
       </div>
     </div>
     <div class="wbs-mod-grp anc-seats${idle}" data-title="ROOM">${rows}</div>
