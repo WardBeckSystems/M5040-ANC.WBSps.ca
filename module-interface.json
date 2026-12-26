@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "interfaceVersion": 1,
+  "path": "ANC.WBSps.ca",
+  "shell": {
+    "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
+    "commit": "a9f051b65b3c317d087279e534c4ec13c90a34f0"
+  },
+  "takes": {
+    "shell": [
+      "src/app/api-hover",
+      "src/audio/engine/racks",
+      "src/core/tap-base",
+      "src/modules/elma-knob",
+      "src/modules/knob-drag",
+      "src/modules/rack-patch",
+      "src/modules/visible-loop",
+      "src/views/xtm/lib/dot-keyboard",
+      "src/views/xtm/lib/dot-name",
+      "src/views/xtm/lib/dot-select",
+      "src/views/xtm/lib/dot-step"
+    ],
+    "otherModules": [],
+    "packages": [],
+    "audioTapWorkspace": [
+      "(the workspace itself)",
+      "libc",
+      "schemars",
+      "serde",
+      "serde_json",
+      "socket2",
+      "wbs-anc-wire",
+      "wbs-common",
+      "wbs-generators",
+      "wbs-log",
+      "wbs-mxl",
+      "wbs-net",
+      "wbs-plugin",
+      "wbs-plugin-build",
+      "wbs-rackio",
+      "wbs-sdp",
+      "wbs-speech",
+      "wbs-sys"
+    ],
+    "gitCrates": [],
+    "outside": []
+  },
+  "selfContained": false,
+  "notYet": [
+    "its Rust crate builds only inside the Audio Tap workspace"
+  ]
+}
