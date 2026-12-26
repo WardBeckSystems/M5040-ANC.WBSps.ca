@@ -1,11 +1,13 @@
 [package]
 name = "wbs-speech"
 description = "Speech to text in pure Rust: audio cut into phrases, OpenAI Whisper on candle, the rows of a caption. A library of the M5040C and the C303 captioners"
-version.workspace = true
-edition.workspace = true
-license-file.workspace = true
-publish.workspace = true
+version = "26.12.22"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
 
+# The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
+# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
 # Whisper in pure Rust (Hugging Face candle, Apache-2.0 / MIT) and its tokenizer
 candle-core = "0.11"
@@ -13,9 +15,9 @@ candle-nn = "0.11"
 candle-transformers = "0.11"
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 rayon = "1"
-serde_json.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
-wbs-log.workspace = true
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+libc = "0.2"
