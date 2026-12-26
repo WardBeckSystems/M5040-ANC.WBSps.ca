@@ -1,14 +1,16 @@
 [package]
 name = "wbs-anc-wire"
 description = "The wire format of the ANC rack: ST 2110-40 / RFC 8331 packets, ATC, CDP, CEA-608 rows and the timed record (DID 50 / SDID 02)"
-version.workspace = true
-edition.workspace = true
-license-file.workspace = true
-publish.workspace = true
+version = "26.12.22"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
 
+# The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
+# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
-socket2.workspace = true
-wbs-net.workspace = true
+socket2 = { version = "0.5", features = ["all"] }
+wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
 
 [dev-dependencies]
-wbs-generators.workspace = true
+wbs-generators = { git = "https://github.com/WardBeckSystems/M452S-Generators.WBSps.ca", rev = "1d8f53c296c95dd4ff45f1fe09bb11a5e4d59ed6" }

@@ -61,3 +61,14 @@ Two Taps on one computer: put each in its own network namespace (`unshare -Urnm`
 route out and no audio server. Steps 7 to 12 then run through `/api/anc`.
 
 Last test by hand: not recorded.
+
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git. On Linux, first install `libasound2-dev libudev-dev pkg-config`.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+cargo test --locked --manifest-path rust/captions/Cargo.toml
+cargo test --locked --manifest-path rust/speech/Cargo.toml
+cargo test --locked --manifest-path rust/wire/Cargo.toml
+```
