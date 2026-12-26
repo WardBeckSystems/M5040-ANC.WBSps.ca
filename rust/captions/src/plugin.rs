@@ -94,7 +94,7 @@ mod tests {
 static APP: wbs_plugin::shape::App = wbs_plugin::shape::App {
     name: "CAPTIONS",
     model: "M5040C",
-    domain: wbs_plugin::shape::Domain::Processing,
+    domain: wbs_plugin::shape::Domain::Captioning,
     flows: &[crate::AUDIO_FLOW],
 };
 
@@ -105,6 +105,6 @@ mod shape_tests {
     fn it_declares_itself() {
         wbs_plugin::shape::declare(&super::APP);
         let application = wbs_plugin::shape::app_of(crate::AUDIO_FLOW).expect("the M5040C's audio");
-        assert_eq!((application.name, application.domain), ("CAPTIONS", wbs_plugin::shape::Domain::Processing));
+        assert_eq!((application.name, application.domain), ("CAPTIONS", wbs_plugin::shape::Domain::Captioning));
     }
 }
