@@ -112,10 +112,10 @@ pub(crate) fn run(phrase_sender: SyncSender<Job>) {
         let scale = 1.0 / block.len().max(1) as f32;
         let mono: Vec<f32> = (0..block.first().map_or(0, Vec::len)).map(|frame_index| block.iter().map(|channel| channel[frame_index]).sum::<f32>() * scale).collect();
         let peak = mono.iter().fold(0.0f32, |loudest, sample| loudest.max(sample.abs()));
-        let ready = { let mut captioner = lock(state()); captioner.peak = peak.max(captioner.peak * 0.97); matches!(captioner.state, State::Listening | State::Writing) };
+        let ready = { let mut captioner = lock(state()); captioner.peak = peak.max(captioner.peak * 0.97); matches!(captioner.state, State::Listening | State::Loading | State::Writing) };
         let phrases = cutter.push(&to_16_kilohertz.push(&mono), at);
         if !ready {
-            continue; // No model yet: nothing to hand over.
+            continue; // No model files yet: nothing to hand over.
         }
         for phrase in phrases {
             if let Err(TrySendError::Full(_)) = phrase_sender.try_send(Job { generation, phrase }) {

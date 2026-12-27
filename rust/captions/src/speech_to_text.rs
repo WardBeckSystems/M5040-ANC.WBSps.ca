@@ -1,24 +1,35 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The loop of the recognizer: it loads the model while the captioner is on, writes each phrase down (wbs_speech), and
-//! hands the rows to the sender.
+//! The loop of the recognizer: it loads the model at the first phrase, writes each phrase down (wbs_speech), hands the
+//! rows to the sender, and lets the model go after `MODEL_REST` with no phrase.
 //!
 //! Used by: lib.rs `start`.
 
 use crate::{send, state, types::State, Job, GENERATION};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wbs_rackio::lock;
 use wbs_speech::cut::RATE;
 use wbs_speech::model::Model;
 use wbs_speech::whisper::{pool, Ear, CATCH_SECONDS, THREADS};
 
-/// The loop: loads the model when the captioner is on, takes each phrase, and hands the rows to the sender.
+/// How long the model stays in memory after the last phrase. Why: it takes about a gigabyte, and a captioner on a
+/// silent source must not hold it (Ward-Beck-Audio-Tap#38); a short pause in speech must not load it again.
+const MODEL_REST: Duration = Duration::from_secs(300);
+
+/// Tells if the model goes: no phrase for `MODEL_REST`. Why: the one rule of the rest.
+fn rested(last_phrase: Instant, now: Instant) -> bool {
+    now.duration_since(last_phrase) >= MODEL_REST
+}
+
+/// The loop: fetches the model when the captioner is on, loads it at the first phrase, takes each phrase, and hands the
+/// rows to the sender.
 pub(crate) fn run(phrase_receiver: Receiver<Job>) {
     let pool = pool(THREADS);
     let mut ear: Option<(String, Ear)> = None;
     let mut retry: Option<std::time::Instant> = None;
     let mut held: Option<Job> = None;
+    let mut last_phrase = Instant::now();
     while !wbs_common::is_shutting_down() {
         let (enable, size, language) = { let captioner = lock(state()); (captioner.enable, captioner.size.clone(), captioner.language.clone()) };
         let generation = GENERATION.load(Ordering::Acquire);
@@ -34,37 +45,33 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
         }
         let model = Model::of(&size, &language);
         let key = format!("{}|{language}", model.name());
-        if ear.as_ref().is_none_or(|(loaded_key, _)| *loaded_key != key) {
+        if ear.as_ref().is_some_and(|(loaded_key, _)| *loaded_key != key) {
             ear = None;
-            if retry.is_some_and(|failed_at| failed_at.elapsed() < Duration::from_secs(20)) {
-                std::thread::sleep(Duration::from_millis(200));
-                continue;
-            }
-            let same = || GENERATION.load(Ordering::Acquire) == generation;
-            let got = (|| {
-                if !model.here() {
-                    lock(state()).progress = 0.0;
-                    set(State::Download);
-                    model.fetch(&same, &|fraction| lock(state()).progress = fraction)?;
-                }
-                set(State::Loading);
-                Ear::load(&model.directory(), &language)
-            })();
-            match got {
-                Ok(loaded_ear) => {
-                    wbs_log::info("captions", &format!("whisper-{} is loaded", model.name()));
-                    lock(state()).anc_error.clear();
-                    ear = Some((key, loaded_ear));
-                    retry = None;
-                }
+        }
+        if ear.is_some() && held.is_none() && rested(last_phrase, Instant::now()) {
+            wbs_log::info("captions", &format!("whisper-{} is let go: no speech", model.name()));
+            ear = None;
+        }
+        if retry.is_some_and(|failed_at| failed_at.elapsed() < Duration::from_secs(20)) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        let same = || GENERATION.load(Ordering::Acquire) == generation;
+        let failed = |error: String| {
+            wbs_log::warn("captions", &error);
+            let mut captioner = lock(state());
+            (captioner.state, captioner.error) = (State::Error, error);
+            Some(Instant::now())
+        };
+        // The files are fetched as soon as the captioner is on: the first words do not wait for a download.
+        if !model.here() {
+            ear = None;
+            lock(state()).progress = 0.0;
+            set(State::Download);
+            match model.fetch(&same, &|fraction| lock(state()).progress = fraction) {
+                Ok(()) => retry = None,
                 Err(_) if !same() => {}
-                Err(error) => {
-                    wbs_log::warn("captions", &error);
-                    let mut captioner = lock(state());
-                    (captioner.state, captioner.error) = (State::Error, error);
-                    drop(captioner);
-                    retry = Some(std::time::Instant::now());
-                }
+                Err(error) => retry = failed(error),
             }
             continue;
         }
@@ -72,6 +79,28 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
         let next = match held.take() {
             Some(job) => Ok(job),
             None => phrase_receiver.recv_timeout(Duration::from_millis(250)),
+        };
+        let next = match next {
+            // The first phrase loads the model. It is kept, and what is said meanwhile waits behind it.
+            Ok(job) if ear.is_none() && job.generation == generation => {
+                held = Some(job);
+                set(State::Loading);
+                match Ear::load(&model.directory(), &language) {
+                    Ok(loaded_ear) => {
+                        wbs_log::info("captions", &format!("whisper-{} is loaded", model.name()));
+                        lock(state()).anc_error.clear();
+                        ear = Some((key, loaded_ear));
+                        (retry, last_phrase) = (None, Instant::now());
+                    }
+                    Err(_) if !same() => {}
+                    Err(error) => {
+                        held = None;
+                        retry = failed(error);
+                    }
+                }
+                continue;
+            }
+            other => other,
         };
         let phrase = match next {
             Ok(Job { generation: job_generation, phrase: mut joined }) if job_generation == generation => {
@@ -91,6 +120,7 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
             Ok(_) | Err(RecvTimeoutError::Timeout) => continue,
             Err(_) => return,
         };
+        last_phrase = Instant::now();
         set(State::Writing);
         let Some((_, loaded_ear)) = ear.as_mut() else { continue };
         let text = match &pool {
@@ -113,5 +143,18 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
             Ok(_) => {}
             Err(error) => captioner.error = error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The model stays through a pause and goes after the rest time. Why: Ward-Beck-Audio-Tap#38.
+    #[test]
+    fn the_model_rests_after_silence() {
+        let start = Instant::now();
+        assert!(!rested(start, start + MODEL_REST - Duration::from_secs(1)));
+        assert!(rested(start, start + MODEL_REST));
     }
 }
