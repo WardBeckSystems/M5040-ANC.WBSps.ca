@@ -163,16 +163,19 @@ fn log_add(log: &mut VecDeque<Line>, line: &Line) {
     }
 }
 
-/// Removes the lines that `expired` names from every receiver's history and from the M5040R's log.
-fn drop_lines(receivers: &mut [Panel], log: &mut VecDeque<Line>, expired: impl Fn(&Line) -> bool) {
-    receivers.iter_mut().for_each(|panel| panel.lines.retain(|line| !expired(line)));
-    log.retain(|line| !expired(line));
+/// Removes the lines past their 30 days at `now` from every receiver's history and from the M5040R's log.
+fn drop_lines(receivers: &mut [Panel], log: &mut VecDeque<Line>, now: f64) {
+    for panel in receivers {
+        panel.lines.retain(|line| !chat::expired(line.heard, now));
+        panel.seat.forget_old_line(now);
+    }
+    log.retain(|line| !chat::expired(line.heard, now));
 }
 
 /// Removes the old lines from the histories and the log held here. Why: the chat's 30 days cover them too (issue #1).
-pub(crate) fn remove_lines(expired: impl Fn(&Line) -> bool) {
+pub(crate) fn remove_lines(now: f64) {
     let mut receivers = lock(panels());
-    drop_lines(&mut receivers, &mut lock(&LOG), expired);
+    drop_lines(&mut receivers, &mut lock(&LOG), now);
 }
 
 /// Gives GET /api/anc/panels?panel=all: every line of the intercom, oldest first, and the state of each subscription.
@@ -499,9 +502,18 @@ mod tests {
         let mut list = vec![on(ADDRESS)];
         list[0].lines.extend([line(1.0, 1), line(100.0, 2)]);
         let mut log: VecDeque<Line> = [line(1.0, 1), line(100.0, 2)].into();
-        drop_lines(&mut list, &mut log, |kept| kept.heard < 50.0);
+        drop_lines(&mut list, &mut log, 50.0 + 30.0 * 86_400.0);
         assert_eq!(list[0].lines.iter().map(|kept| kept.sequence).collect::<Vec<_>>(), [2]);
         assert_eq!(log.iter().map(|kept| kept.sequence).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn remove_lines_reaches_the_log_of_the_tap() {
+        // Heard before time 0, so that no other test's line is old at time 0.
+        let line = Line { at: 0.0, timecode: String::new(), heard: -31.0 * 86_400.0, seat: 1, sender: 9, name: "X".into(), text: "GO".into(), sequence: 88_001, mark: Mark::default() };
+        log_add(&mut lock(&LOG), &line);
+        remove_lines(0.0);
+        assert!(!lock(&LOG).iter().any(|kept| kept.sequence == 88_001));
     }
 
     #[test]
