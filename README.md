@@ -347,7 +347,7 @@ flow) or `""` (an empty seat); `sender` (8 hex digits, `""` = anyone) sets the p
 
 Each line is logged once, in the Tap's log (`anc-chat`, `<TC100> NAME: text`, the TC100 of the line's TIME) and in
 `anc-chat.jsonl` beside the log (one JSON object a line). A line is kept 30 days (owner, 2026-12-25): when the Tap
-starts, and once a day after, older lines are removed from the file and from memory, so a line stays at most about a day
+starts, and once a day after, older lines are removed from the file and from memory (the panels' histories and the M5040R's log too), so a line stays at most about a day
 past its 30. A line is dated by when it was heard here; a row that cannot be dated is kept. The Tap's log is not pruned
 by this. Within the 30 days the Tap keeps the last 200 lines in memory, the API gives the last 50 and the face shows the
 last 12.

@@ -163,6 +163,18 @@ fn log_add(log: &mut VecDeque<Line>, line: &Line) {
     }
 }
 
+/// Removes the lines that `expired` names from every receiver's history and from the M5040R's log.
+fn drop_lines(receivers: &mut [Panel], log: &mut VecDeque<Line>, expired: impl Fn(&Line) -> bool) {
+    receivers.iter_mut().for_each(|panel| panel.lines.retain(|line| !expired(line)));
+    log.retain(|line| !expired(line));
+}
+
+/// Removes the old lines from the histories and the log held here. Why: the chat's 30 days cover them too (issue #1).
+pub(crate) fn remove_lines(expired: impl Fn(&Line) -> bool) {
+    let mut receivers = lock(panels());
+    drop_lines(&mut receivers, &mut lock(&LOG), expired);
+}
+
 /// Gives GET /api/anc/panels?panel=all: every line of the intercom, oldest first, and the state of each subscription.
 /// The room's own lines are in it too: a line from or for a line of the M451 comes to no panel. Why: the M5040R.
 fn log_json() -> Value {
@@ -479,6 +491,17 @@ mod tests {
         take(&mut list, ADDRESS, &said("PRODUCER", 1, "GO"), "10.0.0.1:5040", 102.0);
         assert_eq!(list[0].shown(103.0), ("chat", "PRODUCER", "GO"));
         assert_eq!(list[0].shown(102.0 + HOLD).0, "", "the metadata is not carried now");
+    }
+
+    #[test]
+    fn old_lines_leave_the_histories_and_the_log() {
+        let line = |heard: f64, sequence| Line { at: heard, timecode: String::new(), heard, seat: 1, sender: 9, name: "X".into(), text: "GO".into(), sequence, mark: Mark::default() };
+        let mut list = vec![on(ADDRESS)];
+        list[0].lines.extend([line(1.0, 1), line(100.0, 2)]);
+        let mut log: VecDeque<Line> = [line(1.0, 1), line(100.0, 2)].into();
+        drop_lines(&mut list, &mut log, |kept| kept.heard < 50.0);
+        assert_eq!(list[0].lines.iter().map(|kept| kept.sequence).collect::<Vec<_>>(), [2]);
+        assert_eq!(log.iter().map(|kept| kept.sequence).collect::<Vec<_>>(), [2]);
     }
 
     #[test]

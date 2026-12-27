@@ -49,8 +49,8 @@
 //! Each new line (mine and each talker's) goes once into the Tap's log ("anc-chat", "<TC100> NAME: text", the TC100
 //! of the line's TIME) and into anc-chat.jsonl beside the log: the whole transcript, with no five-minute cap. The room
 //! keeps the last 200 lines in memory for the face. A line is kept 30 days (the owner, 2026-12-25): when the Tap
-//! starts, and once a day after, older lines are removed from anc-chat.jsonl and from memory. The Tap's log has its
-//! own life and is not pruned here.
+//! starts, and once a day after, older lines are removed from anc-chat.jsonl and from memory (the panels' histories and
+//! their log too). The Tap's log has its own life and is not pruned here.
 //!
 //! Used by lib.rs (the API (Application Programming Interface), the devices list, the start), store.rs (the settings) and plugin.rs (the parameters).
 
@@ -865,7 +865,9 @@ pub(crate) fn chat_loop() {
         // Old lines go while the room is off too: the 30 days run all the same.
         if last_prune.is_none_or(|pruned| pruned.elapsed() >= PRUNE_EVERY) {
             last_prune = Some(Instant::now());
-            remove_old_lines(room(), &transcript_path(), wbs_common::now_f64());
+            let now = wbs_common::now_f64();
+            remove_old_lines(room(), &transcript_path(), now);
+            crate::panels::remove_lines(|line| expired(line.heard, now));
         }
         // The MXL look runs while the room is off too: the seat menu lists the MXL flows.
         if last_scan.is_none_or(|scanned| scanned.elapsed() >= MXL_SCAN) {
