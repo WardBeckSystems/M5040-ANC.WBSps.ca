@@ -29,7 +29,7 @@ Until 2026|59 their numbers were ADG-40 (now M5040G), ADR-40 (M5040R), ADC-40 (M
 | Module | What it does |
 |---|---|
 | **M5040G** ANC generator | Sends one RTP packet for each frame (PT 100, 90 kHz, TAI clock) to `239.40.<host octet 4>.1:5040`. Discovery announces it over SAP. Each packet carries ATC timecode, CEA-608 captions in a CEA-708 CDP, and the metadata text. The Tap refuses SEND while the install profile allows no transmitter. |
-| **M5040T** ANC chat room | Me and five talkers, other people (issue #1). Each line is typed; ENTER sends it at once as one ANC packet (DID 50 / SDID 02) of metadata fields (sender, sequence, time, name, text) to `239.40.<host octet 4>.2:5040`, ten times in about 1 s. Each seat is set by an ANC address or a pointer to a flow, shows that person's lines and drops the repeats. Every line goes into the Tap's log and into `anc-chat.jsonl` beside it. Discovery announces the room over SAP. The Tap refuses CHAT and a line while the install profile allows no transmitter. Each talker's lines are also written as an MXL data flow (see MXL below), and a seat can listen to an MXL data flow on this machine. |
+| **M5040T** ANC chat room | Me and five talkers, other people (issue #1). Each line is typed; ENTER sends it at once as one ANC packet (DID 50 / SDID 02) of metadata fields (sender, sequence, time, name, text) to `239.40.<host octet 4>.2:5040`, ten times in about 1 s. Each seat is set by an ANC address or a pointer to a flow, shows that person's lines and drops the repeats. Every line goes into the Tap's log and into `anc-chat.jsonl` beside it (kept 30 days there). Discovery announces the room over SAP. The Tap refuses CHAT and a line while the install profile allows no transmitter. Each talker's lines are also written as an MXL data flow (see MXL below), and a seat can listen to an MXL data flow on this machine. |
 | **M5040R** ANC receiver | Joins an ST 2110-40 stream: a stream that Discovery heard, this Tap's own M5040G, or a group and port. It shows the timecode, the captions, the metadata, and each DID/SDID with its line and count. It counts the errors: RTP sequence gaps, 10-bit parity, checksums, bad CDPs and short payloads. |
 | **M5040C** ANC closed captioner | Speech to text: it listens to an MXL flow (new: the main bus) and writes what is said as closed captions, 1 to 6 s late. Each row (max. 32 characters) is ANC with the time that it was said. The XTM's loudness chart fades the rows in over its trace. See [Closed captions](#closed-captions). |
 
@@ -346,9 +346,11 @@ seat; `addr` is an address as above; `src` is a Discovery key, `@own` (this Tap'
 flow) or `""` (an empty seat); `sender` (8 hex digits, `""` = anyone) sets the person a seat keeps.
 
 Each line is logged once, in the Tap's log (`anc-chat`, `<TC100> NAME: text`, the TC100 of the line's TIME) and in
-`anc-chat.jsonl` beside the log (one JSON object a line, with no time limit). How long the log is kept is not decided
-yet (owner, 2026-12-14); until then it stays so: the file keeps every line, the Tap keeps the last 200 in memory, the
-API gives the last 50 and the face shows the last 12.
+`anc-chat.jsonl` beside the log (one JSON object a line). A line is kept 30 days (owner, 2026-12-25): when the Tap
+starts, and once a day after, older lines are removed from the file and from memory, so a line stays at most about a day
+past its 30. A line is dated by when it was heard here; a row that cannot be dated is kept. The Tap's log is not pruned
+by this. Within the 30 days the Tap keeps the last 200 lines in memory, the API gives the last 50 and the face shows the
+last 12.
 
 The Tap keeps the settings in `anc.json` beside its log (the room: CHAT, MXL, my name and the seats). The parameters
 `anc/gen/enable`, `anc/gen/meta`, `anc/gen/caption`, `anc/gen/text`, `anc/gen/art`, `anc/rx/enable`, `anc/rx/src`,

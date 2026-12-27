@@ -48,8 +48,9 @@
 //!
 //! Each new line (mine and each talker's) goes once into the Tap's log ("anc-chat", "<TC100> NAME: text", the TC100
 //! of the line's TIME) and into anc-chat.jsonl beside the log: the whole transcript, with no five-minute cap. The room
-//! keeps the last 200 lines in memory for the face. How long the log is kept is still open (the owner, 2026-12-14);
-//! until then this stays as it was.
+//! keeps the last 200 lines in memory for the face. A line is kept 30 days (the owner, 2026-12-25): when the Tap
+//! starts, and once a day after, older lines are removed from anc-chat.jsonl and from memory. The Tap's log has its
+//! own life and is not pruned here.
 //!
 //! Used by lib.rs (the API (Application Programming Interface), the devices list, the start), store.rs (the settings) and plugin.rs (the parameters).
 
@@ -82,6 +83,12 @@ pub(crate) const REPEATS: u8 = 10;
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 /// The time between two presence packets while no line repeats.
 const PRESENCE: Duration = Duration::from_secs(1);
+/// How long a line is kept, in seconds: 30 days. Why: the owner's decision on the chat log (issue #1).
+const RETENTION_SECONDS: f64 = 30.0 * 86_400.0;
+/// How often the old lines are removed. Why: a line stays at most one day past its 30, and the file is read once a day.
+const PRUNE_EVERY: Duration = Duration::from_secs(86_400);
+/// Held over each write of the transcript. Why: a line added while the file is rewritten must not be lost.
+static TRANSCRIPT: Mutex<()> = Mutex::new(());
 /// The (sender, sequence) pairs that a seat keeps to drop repeats. Why: a line repeats 10 times; 64 is more than enough.
 const SEEN: usize = 64;
 /// Set when a line waits to go out at once. Why: the owner: a line goes out over ANC at once when Enter is hit.
@@ -411,10 +418,55 @@ pub(crate) fn transcript_path() -> PathBuf {
     wbs_log::log_path().with_file_name("anc-chat.jsonl")
 }
 
-/// Adds one line to a transcript file (one JSON object a line). Why: the whole chat stays after a restart.
+/// Adds one line to a transcript file (one JSON object a line). Why: the chat stays after a restart.
 fn append(path: &Path, line: &Line) -> std::io::Result<()> {
+    let _held = TRANSCRIPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
     writeln!(file, "{}", line.json())
+}
+
+/// True when a line of the time `heard` (UTC seconds) is past its 30 days at `now`.
+fn expired(heard: f64, now: f64) -> bool {
+    now - heard > RETENTION_SECONDS
+}
+
+/// Removes the rows of a transcript file that are past their 30 days at `now`. Gives the number removed; a file that is
+/// not there has none.
+///
+/// A row is dated by `heard` (this machine's clock), else by `at` (the sender's). A row that cannot be read, or has
+/// neither, is kept: its age is not known. The new file is written beside the old one and renamed over it, so that a
+/// stop part of the way through leaves the old one whole.
+fn prune(path: &Path, now: f64) -> std::io::Result<usize> {
+    let _held = TRANSCRIPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let transcript = match std::fs::read(path) {
+        Ok(transcript) => transcript,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let mut kept = Vec::with_capacity(transcript.len());
+    let mut removed = 0;
+    for row in transcript.split_inclusive(|byte| *byte == b'\n') {
+        let dated = serde_json::from_slice::<Value>(row).ok().and_then(|line| line["heard"].as_f64().or_else(|| line["at"].as_f64()));
+        if dated.is_some_and(|heard| expired(heard, now)) {
+            removed += 1;
+        } else {
+            kept.extend_from_slice(row);
+        }
+    }
+    if removed > 0 {
+        let beside = path.with_extension("jsonl.new");
+        std::fs::write(&beside, kept)?;
+        std::fs::rename(&beside, path)?;
+    }
+    Ok(removed)
+}
+
+/// Removes the lines past their 30 days, from the transcript file and from the room's memory.
+fn remove_old_lines(room: &Mutex<Room>, path: &Path, now: f64) {
+    lock(room).lines.retain(|line| !expired(line.heard, now));
+    if let Err(error) = prune(path, now) {
+        wbs_log::warn("anc-chat", &format!("could not remove the old lines of {}: {error}", path.display()));
+    }
 }
 
 /// Logs a new line once: the Tap's log and the transcript. Why: every line is logged (the issue).
@@ -808,7 +860,13 @@ pub(crate) fn chat_loop() {
     let mut last_tick = Instant::now();
     let mut last_presence: Option<Instant> = None;
     let mut last_scan: Option<Instant> = None;
+    let mut last_prune: Option<Instant> = None;
     loop {
+        // Old lines go while the room is off too: the 30 days run all the same.
+        if last_prune.is_none_or(|pruned| pruned.elapsed() >= PRUNE_EVERY) {
+            last_prune = Some(Instant::now());
+            remove_old_lines(room(), &transcript_path(), wbs_common::now_f64());
+        }
         // The MXL look runs while the room is off too: the seat menu lists the MXL flows.
         if last_scan.is_none_or(|scanned| scanned.elapsed() >= MXL_SCAN) {
             last_scan = Some(Instant::now());
@@ -1191,6 +1249,36 @@ mod tests {
         let mut bad = Room::new("X".into());
         load_json(&mut bad, &json!({"seats": [{"group": "nope", "port": 5040, "src": "k"}]}));
         assert!(bad.seats[0].group.is_empty() && bad.seats[0].source.is_empty());
+    }
+
+    #[test]
+    fn lines_older_than_30_days_are_removed_from_the_file_and_from_memory() {
+        let now = 1_800_000_000.0;
+        let old = Line { at: now - 31.0 * 86_400.0, timecode: "00:00:00:00".into(), heard: now - 31.0 * 86_400.0, seat: 1, sender: 0xB0B, name: "BOB".into(), text: "OLD".into(), sequence: 1, mark: Mark::default() };
+        let new = Line { at: now - 29.0 * 86_400.0, heard: now - 29.0 * 86_400.0, text: "NEW".into(), sequence: 2, ..old.clone() };
+        // A sender with a wrong clock: the time it was heard here counts.
+        let wrong_clock = Line { at: 5.0, heard: now, text: "WRONG CLOCK".into(), sequence: 3, ..old.clone() };
+        let path = std::env::temp_dir().join(format!("wbs-anc-chat-prune-test-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(prune(&path, now).unwrap(), 0, "no file");
+        assert!(!path.exists(), "and none is made");
+        for line in [&old, &new, &wrong_clock] {
+            append(&path, line).unwrap();
+        }
+        // Rows with no known age stay as they are, the last one with no line end too.
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"not JSON\n{\"at\": 1.0}\n{\"text\": \"no time\"}").unwrap();
+        drop(file);
+        let room = Mutex::new(Room::new("ME".into()));
+        assert!(lock(&room).keep(old.clone()) && lock(&room).keep(new.clone()));
+        remove_old_lines(&room, &path, now);
+        assert_eq!(lock(&room).lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), ["NEW"]);
+        let transcript = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(transcript, format!("{}\n{}\nnot JSON\n{{\"text\": \"no time\"}}", new.json(), wrong_clock.json()));
+        assert_eq!(prune(&path, now).unwrap(), 0, "nothing more to remove");
+        assert_eq!(prune(&path, now + 31.0 * 86_400.0).unwrap(), 2, "both pass their 30 days");
+        assert!(!path.with_extension("jsonl.new").exists());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
