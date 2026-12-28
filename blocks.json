@@ -1,0 +1,629 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "M5040G",
+   "title": "ANC Generator",
+   "plugin": "anc",
+   "source": [
+    "rust/src/generator.rs",
+    "rust/src/art.rs",
+    "rust/wire/src/st2110_40.rs"
+   ],
+   "blocks": [
+    {
+     "id": "clock",
+     "label": "TAI CLOCK",
+     "role": "generator",
+     "does": "TAI (International Atomic Time) frames at 100 a second"
+    },
+    {
+     "id": "timecode",
+     "label": "TIMECODE PACKET",
+     "role": "generator",
+     "does": "ancillary timecode on line 9, every frame"
+    },
+    {
+     "id": "caption",
+     "label": "CAPTION TEXT",
+     "role": "control",
+     "does": "the typed caption, up to 32 characters, sent again every 5 s",
+     "parameters": [
+      "anc/gen/caption"
+     ]
+    },
+    {
+     "id": "art",
+     "label": "ART AND METERS",
+     "role": "generator",
+     "does": "two rows of 16 characters of moving art, or the main left and right meters",
+     "parameters": [
+      "anc/gen/art",
+      "anc/gen/meters"
+     ]
+    },
+    {
+     "id": "captions",
+     "label": "CAPTION PACKETS",
+     "role": "processor",
+     "does": "CEA-608 pairs in a CDP (Caption Distribution Packet) on line 10, 25 a second"
+    },
+    {
+     "id": "song",
+     "label": "SONG AND TEXT",
+     "role": "input",
+     "does": "the typed text, else the song of the AES67 transmitters, read every 3 s",
+     "parameters": [
+      "anc/gen/text"
+     ]
+    },
+    {
+     "id": "meta",
+     "label": "METADATA PACKET",
+     "role": "processor",
+     "does": "up to 255 bytes on line 11",
+     "parameters": [
+      "anc/gen/meta"
+     ]
+    },
+    {
+     "id": "send",
+     "label": "ST 2110-40 SEND",
+     "role": "output",
+     "does": "RTP (Real-time Transport Protocol) multicast, announced by SAP (Session Announcement Protocol)",
+     "parameters": [
+      "anc/gen/enable"
+     ]
+    }
+   ],
+   "connections": [
+    [
+     "clock",
+     "timecode"
+    ],
+    [
+     "timecode",
+     "send"
+    ],
+    [
+     "captions",
+     "send"
+    ],
+    [
+     "meta",
+     "send"
+    ],
+    [
+     "caption",
+     "captions",
+     "control"
+    ],
+    [
+     "art",
+     "captions",
+     "control"
+    ],
+    [
+     "art",
+     "meta",
+     "control"
+    ],
+    [
+     "song",
+     "meta"
+    ]
+   ]
+  },
+  {
+   "device": "M5040R ANC",
+   "title": "M5040R ANC Receiver",
+   "plugin": "anc",
+   "source": [
+    "rust/src/receiver.rs",
+    "rust/wire/src/st2110_40.rs"
+   ],
+   "blocks": [
+    {
+     "id": "source",
+     "label": "STREAM SOURCE",
+     "role": "switch",
+     "does": "an announced smpte291 stream, or a typed group and port",
+     "parameters": [
+      "anc/rx/src"
+     ]
+    },
+    {
+     "id": "receive",
+     "label": "ST 2110-40 RECEIVE",
+     "role": "input",
+     "does": "joins the multicast group on every interface; counts sequence gaps",
+     "parameters": [
+      "anc/rx/enable"
+     ]
+    },
+    {
+     "id": "parse",
+     "label": "PACKET PARSE",
+     "role": "processor",
+     "does": "splits the packet into ancillary data; counts parity and checksum errors"
+    },
+    {
+     "id": "decode",
+     "label": "DECODERS",
+     "role": "processor",
+     "does": "timecode, CEA-608 captions from the CDP, and the metadata text"
+    },
+    {
+     "id": "readout",
+     "label": "READOUT",
+     "role": "output",
+     "does": "identifiers, lines, rates and ages in /api/anc"
+    }
+   ],
+   "connections": [
+    [
+     "source",
+     "receive",
+     "control"
+    ],
+    [
+     "receive",
+     "parse"
+    ],
+    [
+     "parse",
+     "decode"
+    ],
+    [
+     "decode",
+     "readout"
+    ],
+    [
+     "parse",
+     "readout"
+    ]
+   ]
+  },
+  {
+   "device": "M5040T",
+   "title": "ANC Chat",
+   "plugin": "anc",
+   "source": [
+    "rust/src/chat.rs",
+    "rust/wire/src/queue.rs",
+    "rust/wire/src/lib.rs"
+   ],
+   "blocks": [
+    {
+     "id": "line",
+     "label": "CHAT LINE",
+     "role": "input",
+     "does": "the line typed under my name",
+     "parameters": [
+      "anc/chat/line",
+      "anc/chat/name"
+     ]
+    },
+    {
+     "id": "queue",
+     "label": "SEND QUEUE",
+     "role": "processor",
+     "does": "each line goes 10 times, one tick of 100 ms apart; presence each second"
+    },
+    {
+     "id": "send",
+     "label": "ST 2110-40 SEND",
+     "role": "output",
+     "does": "line 12, to 239.40.host.2; announced by SAP (Session Announcement Protocol)",
+     "parameters": [
+      "anc/chat/enable"
+     ]
+    },
+    {
+     "id": "seats",
+     "label": "FIVE SEATS",
+     "role": "input",
+     "does": "five other talkers, each from a multicast group or an MXL (Media eXchange Layer) data flow"
+    },
+    {
+     "id": "unique",
+     "label": "REPEAT DROP",
+     "role": "detector",
+     "does": "a line is kept once for its sender and sequence number"
+    },
+    {
+     "id": "log",
+     "label": "CHAT LOG",
+     "role": "store",
+     "does": "200 lines in memory and the file anc-chat.jsonl"
+    },
+    {
+     "id": "mxl",
+     "label": "MXL DATA FLOWS",
+     "role": "output",
+     "does": "each talker's lines as an MXL data flow",
+     "parameters": [
+      "anc/chat/mxl"
+     ]
+    }
+   ],
+   "connections": [
+    [
+     "line",
+     "queue"
+    ],
+    [
+     "queue",
+     "send"
+    ],
+    [
+     "seats",
+     "unique"
+    ],
+    [
+     "unique",
+     "log"
+    ],
+    [
+     "line",
+     "log"
+    ],
+    [
+     "queue",
+     "mxl"
+    ],
+    [
+     "seats",
+     "mxl"
+    ]
+   ]
+  },
+  {
+   "device": "TURRET ANC",
+   "title": "ANC receivers of the turrets and panels",
+   "plugin": "anc",
+   "source": [
+    "rust/src/panels.rs",
+    "rust/src/direct.rs",
+    "rust/src/receiver.rs"
+   ],
+   "blocks": [
+    {
+     "id": "source",
+     "label": "PANEL SOURCES",
+     "role": "switch",
+     "does": "8 turrets and 8 panels, each its own source; this Tap's chat at start",
+     "parameters": [
+      "anc/panel/stn1/source",
+      "anc/panel/stn2/source",
+      "anc/panel/stn3/source",
+      "anc/panel/stn4/source",
+      "anc/panel/stn5/source",
+      "anc/panel/stn6/source",
+      "anc/panel/stn7/source",
+      "anc/panel/stn8/source",
+      "anc/panel/pnl1/source",
+      "anc/panel/pnl2/source",
+      "anc/panel/pnl3/source",
+      "anc/panel/pnl4/source",
+      "anc/panel/pnl5/source",
+      "anc/panel/pnl6/source",
+      "anc/panel/pnl7/source",
+      "anc/panel/pnl8/source"
+     ]
+    },
+    {
+     "id": "receive",
+     "label": "STREAM OR MXL",
+     "role": "input",
+     "does": "ST 2110-40 multicast or an MXL (Media eXchange Layer) data flow"
+    },
+    {
+     "id": "address",
+     "label": "ADDRESSED TO",
+     "role": "switch",
+     "does": "a line marked for others is dropped"
+    },
+    {
+     "id": "show",
+     "label": "LINE SHOWN",
+     "role": "processor",
+     "does": "the newest chat line for 300 s, else metadata, else caption, each heard within 10 s"
+    },
+    {
+     "id": "screen",
+     "label": "PANEL SCREEN",
+     "role": "output",
+     "does": "/api/anc/panels"
+    },
+    {
+     "id": "reply",
+     "label": "REPLY",
+     "role": "output",
+     "does": "a panel's line goes into the chat, 10 times"
+    }
+   ],
+   "connections": [
+    [
+     "source",
+     "receive",
+     "control"
+    ],
+    [
+     "receive",
+     "address"
+    ],
+    [
+     "address",
+     "show"
+    ],
+    [
+     "show",
+     "screen"
+    ],
+    [
+     "M5040T:send",
+     "receive"
+    ],
+    [
+     "reply",
+     "M5040T:queue"
+    ]
+   ]
+  },
+  {
+   "device": "M5040C",
+   "title": "ANC Closed Captioner",
+   "plugin": "captions",
+   "source": [
+    "rust/captions/src/hear.rs",
+    "rust/captions/src/speech_to_text.rs",
+    "rust/captions/src/send.rs",
+    "rust/speech/src/cut.rs",
+    "rust/wire/src/queue.rs"
+   ],
+   "blocks": [
+    {
+     "id": "input",
+     "label": "INPUT FLOW",
+     "role": "input",
+     "does": "an MXL (Media eXchange Layer) audio flow, default the master",
+     "parameters": [
+      "captions/src"
+     ]
+    },
+    {
+     "id": "flow",
+     "label": "AUDIO COPY",
+     "role": "output",
+     "does": "the audio heard, as the flow wbs-captions-audio"
+    },
+    {
+     "id": "mono",
+     "label": "MONO SUM",
+     "role": "mixer",
+     "does": "the average of the channels, with a peak meter"
+    },
+    {
+     "id": "resample",
+     "label": "TO 16 KHZ",
+     "role": "processor",
+     "does": "windowed sinc"
+    },
+    {
+     "id": "cut",
+     "label": "PHRASE CUT",
+     "role": "detector",
+     "does": "30 ms frames; gate -50 dBFS and 9 dB over noise; ends after 0.4 s quiet; at most 5 s"
+    },
+    {
+     "id": "speech",
+     "label": "WHISPER",
+     "role": "processor",
+     "does": "speech to text, 4 threads, joining up to 18 s when behind",
+     "parameters": [
+      "captions/enable"
+     ]
+    },
+    {
+     "id": "rows",
+     "label": "CAPTION ROWS",
+     "role": "store",
+     "does": "timed rows, kept 300 s"
+    },
+    {
+     "id": "packets",
+     "label": "ANCILLARY PACKETS",
+     "role": "processor",
+     "does": "the timed text record 5 times, and CEA-608 pairs in a CDP (Caption Distribution Packet) at 25 a second"
+    },
+    {
+     "id": "data",
+     "label": "MXL DATA FLOW",
+     "role": "output",
+     "does": "M5040C CAPTIONS, when the MXL library is loaded"
+    },
+    {
+     "id": "send",
+     "label": "ST 2110-40 SEND",
+     "role": "output",
+     "does": "to 239.40.host.3; announced by SAP (Session Announcement Protocol)",
+     "parameters": [
+      "captions/send"
+     ]
+    }
+   ],
+   "connections": [
+    [
+     "input",
+     "flow"
+    ],
+    [
+     "input",
+     "mono"
+    ],
+    [
+     "mono",
+     "resample"
+    ],
+    [
+     "resample",
+     "cut"
+    ],
+    [
+     "cut",
+     "speech"
+    ],
+    [
+     "speech",
+     "rows"
+    ],
+    [
+     "rows",
+     "packets"
+    ],
+    [
+     "packets",
+     "send"
+    ],
+    [
+     "packets",
+     "data"
+    ]
+   ]
+  },
+  {
+   "device": "M5041",
+   "title": "SCTE Generator: M5041S, T, P and B",
+   "plugin": "anc",
+   "source": [
+    "rust/src/scte.rs",
+    "rust/wire/src/scte104.rs",
+    "web/scte.ts"
+   ],
+   "blocks": [
+    {
+     "id": "splice",
+     "label": "SPLICE KEYS",
+     "role": "control",
+     "does": "splice_insert: cue out, cue in, now, cancel; break length, pre-roll, auto return"
+    },
+    {
+     "id": "segment",
+     "label": "SIGNAL AND PROGRAMME",
+     "role": "control",
+     "does": "time_signal with a segmentation descriptor; pre-roll default 4000 ms"
+    },
+    {
+     "id": "sequencer",
+     "label": "BREAKS AND HEARTBEAT",
+     "role": "control",
+     "does": "default 30 s break every 120 s; splice_null each second"
+    },
+    {
+     "id": "encode",
+     "label": "SCTE 104 ENCODE",
+     "role": "processor",
+     "does": "each order as one numbered message"
+    },
+    {
+     "id": "repeat",
+     "label": "REPEAT",
+     "role": "processor",
+     "does": "each message 3 times, 20 ms apart"
+    },
+    {
+     "id": "send",
+     "label": "ST 2110-40 SEND",
+     "role": "output",
+     "does": "line 13, to 239.40.host.3; empty packets every 40 ms; announced by SAP (Session Announcement Protocol)"
+    }
+   ],
+   "connections": [
+    [
+     "splice",
+     "encode",
+     "control"
+    ],
+    [
+     "segment",
+     "encode",
+     "control"
+    ],
+    [
+     "sequencer",
+     "encode",
+     "control"
+    ],
+    [
+     "encode",
+     "repeat"
+    ],
+    [
+     "repeat",
+     "send"
+    ]
+   ]
+  },
+  {
+   "device": "M5041R",
+   "title": "SCTE Receiver",
+   "plugin": "anc",
+   "source": [
+    "rust/src/scte.rs",
+    "rust/wire/src/scte104.rs",
+    "rust/wire/src/st2110_40.rs"
+   ],
+   "blocks": [
+    {
+     "id": "receive",
+     "label": "ST 2110-40 RECEIVE",
+     "role": "input",
+     "does": "group and port; counts sequence gaps and other ancillary data"
+    },
+    {
+     "id": "decode",
+     "label": "SCTE 104 DECODE",
+     "role": "processor",
+     "does": "messages with DID 41 SDID 07"
+    },
+    {
+     "id": "repeats",
+     "label": "REPEAT DROP",
+     "role": "detector",
+     "does": "the same message number and bytes within 2 s"
+    },
+    {
+     "id": "judge",
+     "label": "JUDGE",
+     "role": "detector",
+     "does": "ok, warn or fail: damage, pre-roll under 4 s, unmatched cues, a break 5 s overdue"
+    },
+    {
+     "id": "events",
+     "label": "EVENT LIST",
+     "role": "output",
+     "does": "the last 60, with counts and the open break"
+    }
+   ],
+   "connections": [
+    [
+     "receive",
+     "decode"
+    ],
+    [
+     "decode",
+     "repeats"
+    ],
+    [
+     "repeats",
+     "judge"
+    ],
+    [
+     "judge",
+     "events"
+    ]
+   ]
+  }
+ ]
+}

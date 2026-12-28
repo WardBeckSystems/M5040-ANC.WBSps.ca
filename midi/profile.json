@@ -46,7 +46,8 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
       "parameters": [
         {
@@ -161,6 +162,446 @@
           "path": "anc/rx/src",
           "kind": "text"
         }
+      ],
+      "blocks": [
+        {
+          "name": "M5040G/clock",
+          "label": "TAI CLOCK",
+          "role": "generator",
+          "parameters": []
+        },
+        {
+          "name": "M5040G/timecode",
+          "label": "TIMECODE PACKET",
+          "role": "generator",
+          "parameters": []
+        },
+        {
+          "name": "M5040G/caption",
+          "label": "CAPTION TEXT",
+          "role": "control",
+          "parameters": [
+            "anc/gen/caption"
+          ]
+        },
+        {
+          "name": "M5040G/art",
+          "label": "ART AND METERS",
+          "role": "generator",
+          "parameters": [
+            "anc/gen/art",
+            "anc/gen/meters"
+          ]
+        },
+        {
+          "name": "M5040G/captions",
+          "label": "CAPTION PACKETS",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040G/song",
+          "label": "SONG AND TEXT",
+          "role": "input",
+          "parameters": [
+            "anc/gen/text"
+          ]
+        },
+        {
+          "name": "M5040G/meta",
+          "label": "METADATA PACKET",
+          "role": "processor",
+          "parameters": [
+            "anc/gen/meta"
+          ]
+        },
+        {
+          "name": "M5040G/send",
+          "label": "ST 2110-40 SEND",
+          "role": "output",
+          "parameters": [
+            "anc/gen/enable"
+          ]
+        },
+        {
+          "name": "M5040R ANC/source",
+          "label": "STREAM SOURCE",
+          "role": "switch",
+          "parameters": [
+            "anc/rx/src"
+          ]
+        },
+        {
+          "name": "M5040R ANC/receive",
+          "label": "ST 2110-40 RECEIVE",
+          "role": "input",
+          "parameters": [
+            "anc/rx/enable"
+          ]
+        },
+        {
+          "name": "M5040R ANC/parse",
+          "label": "PACKET PARSE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040R ANC/decode",
+          "label": "DECODERS",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040R ANC/readout",
+          "label": "READOUT",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M5040T/line",
+          "label": "CHAT LINE",
+          "role": "input",
+          "parameters": [
+            "anc/chat/line",
+            "anc/chat/name"
+          ]
+        },
+        {
+          "name": "M5040T/queue",
+          "label": "SEND QUEUE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040T/send",
+          "label": "ST 2110-40 SEND",
+          "role": "output",
+          "parameters": [
+            "anc/chat/enable"
+          ]
+        },
+        {
+          "name": "M5040T/seats",
+          "label": "FIVE SEATS",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "M5040T/unique",
+          "label": "REPEAT DROP",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "M5040T/log",
+          "label": "CHAT LOG",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M5040T/mxl",
+          "label": "MXL DATA FLOWS",
+          "role": "output",
+          "parameters": [
+            "anc/chat/mxl"
+          ]
+        },
+        {
+          "name": "TURRET ANC/source",
+          "label": "PANEL SOURCES",
+          "role": "switch",
+          "parameters": [
+            "anc/panel/stn1/source",
+            "anc/panel/stn2/source",
+            "anc/panel/stn3/source",
+            "anc/panel/stn4/source",
+            "anc/panel/stn5/source",
+            "anc/panel/stn6/source",
+            "anc/panel/stn7/source",
+            "anc/panel/stn8/source",
+            "anc/panel/pnl1/source",
+            "anc/panel/pnl2/source",
+            "anc/panel/pnl3/source",
+            "anc/panel/pnl4/source",
+            "anc/panel/pnl5/source",
+            "anc/panel/pnl6/source",
+            "anc/panel/pnl7/source",
+            "anc/panel/pnl8/source"
+          ]
+        },
+        {
+          "name": "TURRET ANC/receive",
+          "label": "STREAM OR MXL",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "TURRET ANC/address",
+          "label": "ADDRESSED TO",
+          "role": "switch",
+          "parameters": []
+        },
+        {
+          "name": "TURRET ANC/show",
+          "label": "LINE SHOWN",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "TURRET ANC/screen",
+          "label": "PANEL SCREEN",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "TURRET ANC/reply",
+          "label": "REPLY",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M5041/splice",
+          "label": "SPLICE KEYS",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "M5041/segment",
+          "label": "SIGNAL AND PROGRAMME",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "M5041/sequencer",
+          "label": "BREAKS AND HEARTBEAT",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "M5041/encode",
+          "label": "SCTE 104 ENCODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5041/repeat",
+          "label": "REPEAT",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5041/send",
+          "label": "ST 2110-40 SEND",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M5041R/receive",
+          "label": "ST 2110-40 RECEIVE",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "M5041R/decode",
+          "label": "SCTE 104 DECODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5041R/repeats",
+          "label": "REPEAT DROP",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "M5041R/judge",
+          "label": "JUDGE",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "M5041R/events",
+          "label": "EVENT LIST",
+          "role": "output",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "M5040G/clock",
+          "destination": "M5040G/timecode",
+          "control": false
+        },
+        {
+          "source": "M5040G/timecode",
+          "destination": "M5040G/send",
+          "control": false
+        },
+        {
+          "source": "M5040G/captions",
+          "destination": "M5040G/send",
+          "control": false
+        },
+        {
+          "source": "M5040G/meta",
+          "destination": "M5040G/send",
+          "control": false
+        },
+        {
+          "source": "M5040G/caption",
+          "destination": "M5040G/captions",
+          "control": true
+        },
+        {
+          "source": "M5040G/art",
+          "destination": "M5040G/captions",
+          "control": true
+        },
+        {
+          "source": "M5040G/art",
+          "destination": "M5040G/meta",
+          "control": true
+        },
+        {
+          "source": "M5040G/song",
+          "destination": "M5040G/meta",
+          "control": false
+        },
+        {
+          "source": "M5040R ANC/source",
+          "destination": "M5040R ANC/receive",
+          "control": true
+        },
+        {
+          "source": "M5040R ANC/receive",
+          "destination": "M5040R ANC/parse",
+          "control": false
+        },
+        {
+          "source": "M5040R ANC/parse",
+          "destination": "M5040R ANC/decode",
+          "control": false
+        },
+        {
+          "source": "M5040R ANC/decode",
+          "destination": "M5040R ANC/readout",
+          "control": false
+        },
+        {
+          "source": "M5040R ANC/parse",
+          "destination": "M5040R ANC/readout",
+          "control": false
+        },
+        {
+          "source": "M5040T/line",
+          "destination": "M5040T/queue",
+          "control": false
+        },
+        {
+          "source": "M5040T/queue",
+          "destination": "M5040T/send",
+          "control": false
+        },
+        {
+          "source": "M5040T/seats",
+          "destination": "M5040T/unique",
+          "control": false
+        },
+        {
+          "source": "M5040T/unique",
+          "destination": "M5040T/log",
+          "control": false
+        },
+        {
+          "source": "M5040T/line",
+          "destination": "M5040T/log",
+          "control": false
+        },
+        {
+          "source": "M5040T/queue",
+          "destination": "M5040T/mxl",
+          "control": false
+        },
+        {
+          "source": "M5040T/seats",
+          "destination": "M5040T/mxl",
+          "control": false
+        },
+        {
+          "source": "TURRET ANC/source",
+          "destination": "TURRET ANC/receive",
+          "control": true
+        },
+        {
+          "source": "TURRET ANC/receive",
+          "destination": "TURRET ANC/address",
+          "control": false
+        },
+        {
+          "source": "TURRET ANC/address",
+          "destination": "TURRET ANC/show",
+          "control": false
+        },
+        {
+          "source": "TURRET ANC/show",
+          "destination": "TURRET ANC/screen",
+          "control": false
+        },
+        {
+          "source": "M5040T/send",
+          "destination": "TURRET ANC/receive",
+          "control": false
+        },
+        {
+          "source": "TURRET ANC/reply",
+          "destination": "M5040T/queue",
+          "control": false
+        },
+        {
+          "source": "M5041/splice",
+          "destination": "M5041/encode",
+          "control": true
+        },
+        {
+          "source": "M5041/segment",
+          "destination": "M5041/encode",
+          "control": true
+        },
+        {
+          "source": "M5041/sequencer",
+          "destination": "M5041/encode",
+          "control": true
+        },
+        {
+          "source": "M5041/encode",
+          "destination": "M5041/repeat",
+          "control": false
+        },
+        {
+          "source": "M5041/repeat",
+          "destination": "M5041/send",
+          "control": false
+        },
+        {
+          "source": "M5041R/receive",
+          "destination": "M5041R/decode",
+          "control": false
+        },
+        {
+          "source": "M5041R/decode",
+          "destination": "M5041R/repeats",
+          "control": false
+        },
+        {
+          "source": "M5041R/repeats",
+          "destination": "M5041R/judge",
+          "control": false
+        },
+        {
+          "source": "M5041R/judge",
+          "destination": "M5041R/events",
+          "control": false
+        }
       ]
     },
     {
@@ -177,7 +618,8 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
       "parameters": [
         {
@@ -191,6 +633,121 @@
         {
           "path": "captions/src",
           "kind": "text"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "M5040C/input",
+          "label": "INPUT FLOW",
+          "role": "input",
+          "parameters": [
+            "captions/src"
+          ]
+        },
+        {
+          "name": "M5040C/flow",
+          "label": "AUDIO COPY",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/mono",
+          "label": "MONO SUM",
+          "role": "mixer",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/resample",
+          "label": "TO 16 KHZ",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/cut",
+          "label": "PHRASE CUT",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/speech",
+          "label": "WHISPER",
+          "role": "processor",
+          "parameters": [
+            "captions/enable"
+          ]
+        },
+        {
+          "name": "M5040C/rows",
+          "label": "CAPTION ROWS",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/packets",
+          "label": "ANCILLARY PACKETS",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/data",
+          "label": "MXL DATA FLOW",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M5040C/send",
+          "label": "ST 2110-40 SEND",
+          "role": "output",
+          "parameters": [
+            "captions/send"
+          ]
+        }
+      ],
+      "connections": [
+        {
+          "source": "M5040C/input",
+          "destination": "M5040C/flow",
+          "control": false
+        },
+        {
+          "source": "M5040C/input",
+          "destination": "M5040C/mono",
+          "control": false
+        },
+        {
+          "source": "M5040C/mono",
+          "destination": "M5040C/resample",
+          "control": false
+        },
+        {
+          "source": "M5040C/resample",
+          "destination": "M5040C/cut",
+          "control": false
+        },
+        {
+          "source": "M5040C/cut",
+          "destination": "M5040C/speech",
+          "control": false
+        },
+        {
+          "source": "M5040C/speech",
+          "destination": "M5040C/rows",
+          "control": false
+        },
+        {
+          "source": "M5040C/rows",
+          "destination": "M5040C/packets",
+          "control": false
+        },
+        {
+          "source": "M5040C/packets",
+          "destination": "M5040C/send",
+          "control": false
+        },
+        {
+          "source": "M5040C/packets",
+          "destination": "M5040C/data",
+          "control": false
         }
       ]
     }

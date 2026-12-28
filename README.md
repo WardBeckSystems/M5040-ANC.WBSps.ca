@@ -1,5 +1,148 @@
 # ANC: SMPTE ST 2110-40 ancillary data
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M5040G ANC Generator
+
+```mermaid
+flowchart LR
+    M5040G__clock(["TAI CLOCK"])
+    M5040G__timecode(["TIMECODE PACKET"])
+    M5040G__caption[["CAPTION TEXT"]]
+    M5040G__art(["ART AND METERS"])
+    M5040G__captions["CAPTION PACKETS"]
+    M5040G__song(["SONG AND TEXT"])
+    M5040G__meta["METADATA PACKET"]
+    M5040G__send(["ST 2110-40 SEND"])
+    M5040G__clock --> M5040G__timecode
+    M5040G__timecode --> M5040G__send
+    M5040G__captions --> M5040G__send
+    M5040G__meta --> M5040G__send
+    M5040G__caption -.-> M5040G__captions
+    M5040G__art -.-> M5040G__captions
+    M5040G__art -.-> M5040G__meta
+    M5040G__song --> M5040G__meta
+```
+
+### M5040R ANC M5040R ANC Receiver
+
+```mermaid
+flowchart LR
+    M5040R_ANC__source{{"STREAM SOURCE"}}
+    M5040R_ANC__receive(["ST 2110-40 RECEIVE"])
+    M5040R_ANC__parse["PACKET PARSE"]
+    M5040R_ANC__decode["DECODERS"]
+    M5040R_ANC__readout(["READOUT"])
+    M5040R_ANC__source -.-> M5040R_ANC__receive
+    M5040R_ANC__receive --> M5040R_ANC__parse
+    M5040R_ANC__parse --> M5040R_ANC__decode
+    M5040R_ANC__decode --> M5040R_ANC__readout
+    M5040R_ANC__parse --> M5040R_ANC__readout
+```
+
+### M5040T ANC Chat
+
+```mermaid
+flowchart LR
+    M5040T__line(["CHAT LINE"])
+    M5040T__queue["SEND QUEUE"]
+    M5040T__send(["ST 2110-40 SEND"])
+    M5040T__seats(["FIVE SEATS"])
+    M5040T__unique>"REPEAT DROP"]
+    M5040T__log[("CHAT LOG")]
+    M5040T__mxl(["MXL DATA FLOWS"])
+    M5040T__line --> M5040T__queue
+    M5040T__queue --> M5040T__send
+    M5040T__seats --> M5040T__unique
+    M5040T__unique --> M5040T__log
+    M5040T__line --> M5040T__log
+    M5040T__queue --> M5040T__mxl
+    M5040T__seats --> M5040T__mxl
+```
+
+### TURRET ANC ANC receivers of the turrets and panels
+
+```mermaid
+flowchart LR
+    TURRET_ANC__source{{"PANEL SOURCES"}}
+    TURRET_ANC__receive(["STREAM OR MXL"])
+    TURRET_ANC__address{{"ADDRESSED TO"}}
+    TURRET_ANC__show["LINE SHOWN"]
+    TURRET_ANC__screen(["PANEL SCREEN"])
+    TURRET_ANC__reply(["REPLY"])
+    TURRET_ANC__source -.-> TURRET_ANC__receive
+    TURRET_ANC__receive --> TURRET_ANC__address
+    TURRET_ANC__address --> TURRET_ANC__show
+    TURRET_ANC__show --> TURRET_ANC__screen
+    M5040T__send --> TURRET_ANC__receive
+    TURRET_ANC__reply --> M5040T__queue
+    M5040T__send["M5040T · ST 2110-40 SEND"]:::outside
+    M5040T__queue["M5040T · SEND QUEUE"]:::outside
+    classDef outside stroke-dasharray: 4 4
+```
+
+### M5040C ANC Closed Captioner
+
+```mermaid
+flowchart LR
+    M5040C__input(["INPUT FLOW"])
+    M5040C__flow(["AUDIO COPY"])
+    M5040C__mono(("MONO SUM"))
+    M5040C__resample["TO 16 KHZ"]
+    M5040C__cut>"PHRASE CUT"]
+    M5040C__speech["WHISPER"]
+    M5040C__rows[("CAPTION ROWS")]
+    M5040C__packets["ANCILLARY PACKETS"]
+    M5040C__data(["MXL DATA FLOW"])
+    M5040C__send(["ST 2110-40 SEND"])
+    M5040C__input --> M5040C__flow
+    M5040C__input --> M5040C__mono
+    M5040C__mono --> M5040C__resample
+    M5040C__resample --> M5040C__cut
+    M5040C__cut --> M5040C__speech
+    M5040C__speech --> M5040C__rows
+    M5040C__rows --> M5040C__packets
+    M5040C__packets --> M5040C__send
+    M5040C__packets --> M5040C__data
+```
+
+### M5041 SCTE Generator: M5041S, T, P and B
+
+```mermaid
+flowchart LR
+    M5041__splice[["SPLICE KEYS"]]
+    M5041__segment[["SIGNAL AND PROGRAMME"]]
+    M5041__sequencer[["BREAKS AND HEARTBEAT"]]
+    M5041__encode["SCTE 104 ENCODE"]
+    M5041__repeat["REPEAT"]
+    M5041__send(["ST 2110-40 SEND"])
+    M5041__splice -.-> M5041__encode
+    M5041__segment -.-> M5041__encode
+    M5041__sequencer -.-> M5041__encode
+    M5041__encode --> M5041__repeat
+    M5041__repeat --> M5041__send
+```
+
+### M5041R SCTE Receiver
+
+```mermaid
+flowchart LR
+    M5041R__receive(["ST 2110-40 RECEIVE"])
+    M5041R__decode["SCTE 104 DECODE"]
+    M5041R__repeats>"REPEAT DROP"]
+    M5041R__judge>"JUDGE"]
+    M5041R__events(["EVENT LIST"])
+    M5041R__receive --> M5041R__decode
+    M5041R__decode --> M5041R__repeats
+    M5041R__repeats --> M5041R__judge
+    M5041R__judge --> M5041R__events
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|
