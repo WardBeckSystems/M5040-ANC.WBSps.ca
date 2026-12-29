@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
-/* The ANC rack (ANC.WBSps.ca/web/index.ts): M5040G generator, M5040R receiver. Materials and ink from the theme tokens. */
+/* The ANC rack (SUB MODULE - ANC.WBSps.ca/web/index.ts): M5040G generator, M5040R receiver. Materials and ink from the theme tokens. */
 .anc-mod { gap: 4px; }
 .anc-screen { display: block; cursor: pointer; }
 .anc-screen:is(:hover, :focus-visible) { outline: 1px solid rgba(255, 59, 47, 0.55); outline-offset: 1px; }

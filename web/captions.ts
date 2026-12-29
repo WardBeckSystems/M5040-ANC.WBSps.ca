@@ -4,7 +4,7 @@
  * it (rust/captions in this repository): speech to text, each row a timed ANC (ancillary data) record.
  *
  * Why a separate file: two parts of the XTM (Ward-Beck XTM console) read it, the M5040C face (captions-face.ts) and the overlay of the
- * loudness chart (Loudness.WBSps.ca/web/dbfs/caption-marks.ts). One poll serves both, and only while one of them shows:
+ * loudness chart (SUB MODULE - Loudness.WBSps.ca/web/dbfs/caption-marks.ts). One poll serves both, and only while one of them shows:
  * twice a second while the captioner is on, each 4 seconds while it is off.
  */
 import { isShown } from '../../src/modules/visible-loop';

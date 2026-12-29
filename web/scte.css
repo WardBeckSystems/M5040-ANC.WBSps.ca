@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck Systems Ltd). */
-/* The SCTE bucket (ANC.WBSps.ca/web/scte.ts): M5041S splice, M5041T signal, M5041B breaks, M5041R receiver. Ink from the theme tokens. */
+/* The SCTE bucket (SUB MODULE - ANC.WBSps.ca/web/scte.ts): M5041S splice, M5041T signal, M5041B breaks, M5041R receiver. Ink from the theme tokens. */
 .scte-mod { gap: 5px; }
 .scte-row { display: flex; align-items: center; gap: 6px; font: 800 0.62rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.06em; color: var(--wbs-ink, #e6eaee); }
 .scte-readout { margin-left: auto; font-weight: 700; opacity: 0.8; font-variant-numeric: tabular-nums; }

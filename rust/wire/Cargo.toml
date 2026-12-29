@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 # The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
-# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
+# Audio Tap patches that address to its SUB MODULE - core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
 socket2 = { version = "0.5", features = ["all"] }
 wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }

@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 # The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
-# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
+# Audio Tap patches that address to its SUB MODULE - core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
 # Whisper in pure Rust (Hugging Face candle, Apache-2.0 / MIT) and its tokenizer
 candle-core = "0.11"
