@@ -541,7 +541,8 @@ mod tests {
     fn the_log_subscribes_to_every_panel() {
         // A line that only one panel takes is in the log of all; no chat room is on.
         let mut list = vec![on(ADDRESS)];
-        take(&mut list, ADDRESS, &said("LOG TEST", 77_001, "ONE PANEL"), "10.0.0.1:5040", 100.0);
+        // Heard far in the future, so that no other test's clock makes it old.
+        take(&mut list, ADDRESS, &said("LOG TEST", 77_001, "ONE PANEL"), "10.0.0.1:5040", 1.0e12);
         list[0] = on((ADDRESS.0, 6000)); // A new address clears the panel's history, not the log.
         let reply = json("all").unwrap();
         assert_eq!(reply["of"], 2 * EACH);
