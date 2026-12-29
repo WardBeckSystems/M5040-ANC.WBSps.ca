@@ -1,0 +1,8 @@
+{
+ "clippy::cognitive_complexity | rust/src/art.rs | frame": [
+  26
+ ],
+ "clippy::cognitive_complexity | rust/src/chat_tests.rs | a_seat_is_set_by_an_anc_address_or_a_flow_pointer": [
+  26
+ ]
+}
