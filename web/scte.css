@@ -4,7 +4,7 @@
 .scte-row { display: flex; align-items: center; gap: 6px; font: 800 0.62rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.06em; color: var(--wbs-ink, #e6eaee); }
 .scte-readout { margin-left: auto; font-weight: 700; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .scte-lamp { width: 9px; height: 9px; border-radius: 50%; background: #3a3a3a; box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6); flex: none; }
-.scte-lamp.lit { background: #4ade80; box-shadow: 0 0 6px #22c55e; }
+.scte-lamp.lit { background: var(--health-nominal, #4ade80); box-shadow: 0 0 6px #22c55e; }
 .scte-lamp.bad { background: #ef4444; box-shadow: 0 0 6px #dc2626; }
 .scte-field { display: grid; gap: 4px; }
 .scte-field input, .scte-address {
