@@ -1,7 +1,7 @@
 [package]
 name = "wbs-anc"
 description = "ANC: SMPTE ST 2110-40 ancillary data, the M5040G generator (ATC timecode, CEA-608 captions, user metadata) and the M5040R receiver"
-version = "26.12.30"
+version = "26.12.31"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

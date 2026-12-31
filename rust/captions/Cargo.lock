@@ -2097,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-anc-wire"
-version = "26.12.30"
+version = "26.12.31"
 dependencies = [
  "socket2 0.5.10",
  "wbs-net",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-captions"
-version = "26.12.30"
+version = "26.12.31"
 dependencies = [
  "schemars",
  "serde",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-speech"
-version = "26.12.30"
+version = "26.12.31"
 dependencies = [
  "candle-core",
  "candle-nn",

@@ -1,7 +1,7 @@
 [package]
 name = "wbs-anc-wire"
 description = "The wire format of the ANC rack: ST 2110-40 / RFC 8331 packets, ATC, CDP, CEA-608 rows and the timed record (DID 50 / SDID 02)"
-version = "26.12.30"
+version = "26.12.31"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
