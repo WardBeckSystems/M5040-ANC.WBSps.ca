@@ -6,8 +6,11 @@
 //!   restart. Why: at the other end is a device that can take a programme off the air.
 //! - An order that is given while no connection is open is not kept for later. Why: a late cue is worse than no cue.
 //!
-//! The session: init_request, and with its answer the connection is open; an alive_request each [`ALIVE_EVERY`]; each order waits for its
-//! inject_response. No answer in [`LONGEST_ANSWER`] to init_request or alive_request closes the connection. The two times are our choice.
+//! The session (ANSI/SCTE 104 2023, sections 8.4, 9.1 and 9.2): init_request, and with its answer the connection is open; an alive_request each
+//! [`ALIVE_EVERY`] (the standard asks for one after 60 seconds without traffic; more often is our choice); each order waits for its
+//! inject_response. An answer that does not come in [`LONGEST_ANSWER`] is a timeout (section 8.4: 5 seconds). After the timeout of an order an
+//! alive_request goes out at once, and no answer to an alive_request or to init_request closes the connection (section 8.4). The standard says
+//! to open it again then; this module does not, for the reason above.
 //!
 //! API (Application Programming Interface), in /api/scte: `{connection: {address, port, automation_system_index, splice_process_identifier_index,
 //! connect}}`.
@@ -302,6 +305,7 @@ impl Client {
             self.ask(SingleOperation::AliveRequest { time: Some(SessionTime::from_coordinated(now)) })?;
         }
         let answer = self.patience.answer;
+        let waited = self.waiting.len();
         self.waiting.retain(|number, (summary, sent)| {
             let in_time = sent.elapsed() <= answer;
             if !in_time {
@@ -309,6 +313,11 @@ impl Client {
             }
             in_time
         });
+        if self.waiting.len() < waited && self.open && self.asked_at.is_none() {
+            // an order timed out: ask at once if the injector is still there (section 8.4)
+            self.last_alive = Instant::now();
+            self.ask(SingleOperation::AliveRequest { time: Some(SessionTime::from_coordinated(now)) })?;
+        }
         Ok(())
     }
 
@@ -353,7 +362,8 @@ impl Client {
                 if self.open {
                     self.asked_at = None;
                 }
-                reports.extend(time.map(|time| Report::Clock(time.coordinated_seconds() - now)));
+                // a time of all zero: the injector does not use it (section 9.2.2.1)
+                reports.extend(time.filter(|time| time.is_told()).map(|time| Report::Clock(time.coordinated_seconds() - now)));
             }
             SingleOperation::InjectResponse { message_number } => {
                 let summary = self.waiting.remove(&message_number).map_or("NOT ONE THAT WAITS".into(), |(summary, _)| summary);

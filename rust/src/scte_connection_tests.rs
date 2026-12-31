@@ -82,7 +82,7 @@ fn an_order_goes_out_and_its_answers_are_told() {
     injector.answer(100, SingleOperation::InjectResponse { message_number: first.message_number });
     assert_eq!(turn_until_report(&mut client), Ok(vec![Report::Accepted("MESSAGE 2 100 SUCCESS: SIGNAL".into())]));
     injector.answer(122, SingleOperation::InjectResponse { message_number: second.message_number });
-    assert_eq!(turn_until_report(&mut client), Ok(vec![Report::Refused("MESSAGE 3 122 SPLICE REQUEST TOO LATE: SIGNAL".into())]));
+    assert_eq!(turn_until_report(&mut client), Ok(vec![Report::Refused("MESSAGE 3 122 SPLICE REQUEST TOO LATE: PRE-ROLL TOO SMALL: SIGNAL".into())]));
     injector.answer(100, SingleOperation::InjectCompleteResponse { message_number: first.message_number, cue_message_count: 2 });
     assert_eq!(turn_until_report(&mut client), Ok(vec![Report::Note("MESSAGE 2 DONE, 100 SUCCESS, 2 SCTE 35 MESSAGES".into())]));
 }
@@ -113,13 +113,18 @@ fn a_start_that_is_refused_or_not_answered_ends_the_connection() {
 
 #[test]
 fn an_order_without_an_answer_is_told() {
-    let (mut client, _injector) = opened(Patience { answer: Duration::from_millis(50), ..CALM });
+    let (mut client, mut injector) = opened(Patience { answer: Duration::from_millis(50), ..CALM });
     client.turn(vec![order()], NOW, &mut Vec::new()).unwrap();
+    assert!(scte104::decode(&injector.read()).is_ok());
     assert_eq!(turn_until_report(&mut client), Ok(vec![Report::Unanswered("NO ANSWER TO MESSAGE 2: SIGNAL".into())]));
+    // after the timeout of an order the client asks at once if the injector is there (SCTE 104 section 8.4): message 3
+    let asked = SingleMessage::decode(&injector.read()).unwrap();
+    assert_eq!((asked.operation, asked.message_number), (SingleOperation::AliveRequest { time: Some(SessionTime::from_coordinated(NOW)) }, 3));
+    injector.answer(100, SingleOperation::AliveResponse { time: None });
     let mut reports = Vec::new();
     client.turn(vec![order()], NOW, &mut reports).unwrap();
     client.give_up(&mut reports);
-    assert_eq!(reports, [Report::Sent, Report::Unanswered("NO ANSWER TO MESSAGE 3: SIGNAL".into())]);
+    assert_eq!(reports, [Report::Sent, Report::Unanswered("NO ANSWER TO MESSAGE 4: SIGNAL".into())]);
 }
 
 #[test]

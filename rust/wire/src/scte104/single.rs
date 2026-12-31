@@ -9,10 +9,14 @@
 //!       | inject_complete_response: the number of the order (8), cue_message_count (8) | init_request, init_response, general_response: nothing
 //! ```
 //!
-//! Where the layout comes from: the text of the standard could not be read. The captures of m1tk4/wireshark-scte (MIT licence) have each of
-//! these messages but general_response, and the tests read them. That general_response has no data is from memory. The numbers of the results
-//! and their meanings are the table in the dissector of that project.
+//! Where the layout comes from: ANSI/SCTE 104 2023. The message: table 8-1 and section 8.2.2.1 (a request has 0xFFFF as its result, and the
+//! result extension is 0xFFFF unless an answer tells more with it). The operation identifiers: table 8-3. init_request and init_response have
+//! no data (tables 9-1 and 9-2), alive_request and alive_response have time() (tables 9-3 and 9-4; sections 9.2.1.1 and 9.2.2.1 make it
+//! optional), general_response has no data (table 9-12), inject_response: table 9-14, inject_complete_response: table 9-16. time(): table 12-1
+//! and section 12.4.1. The results: table 14-1 (the names here are that table's meanings in our words). The captures of m1tk4/wireshark-scte
+//! (MIT licence) have each of these messages but general_response, and the tests read them.
 
+use super::time::LEAP_SECONDS_SINCE_1980;
 use super::{DecodeError, Reader, MULTIPLE_OPERATION};
 
 /// The bytes of a single_operation_message before its data.
@@ -33,16 +37,23 @@ mod identifier {
     pub const INJECT_COMPLETE_RESPONSE: u16 = 0x0008;
 }
 
-/// The results that this module gives.
+/// The results that this module gives (table 14-1).
 pub mod result {
     pub const SUCCESS: u16 = 100;
+    /// Another automation system already has this injector: the answer to its init_request (section 9.1).
+    pub const INJECTOR_IN_USE: u16 = 110;
     pub const INVALID_MESSAGE_SIZE: u16 = 114;
     pub const INVALID_MESSAGE_SYNTAX: u16 = 115;
+    /// Only an init_response has it: the two ends have no version in common.
     pub const INVALID_VERSION: u16 = 116;
     pub const BAD_SPLICE_PARAMETER: u16 = 121;
+    /// "Too late": the pre-roll is too small. The injector makes its SCTE 35 message all the same (section 9.3.1.2).
     pub const TOO_LATE: u16 = 122;
     pub const TIME_TYPE_UNSUPPORTED: u16 = 123;
+    /// The result extension names the operation (table 14-1).
     pub const UNKNOWN_OPERATION: u16 = 125;
+    /// A message with a protocol_version that this end does not have.
+    pub const VERSION_MISMATCH: u16 = 127;
 }
 
 /// Gives the meaning of a result, or "" for a number that is not in the table.
@@ -70,7 +81,7 @@ pub fn result_name(number: u16) -> &'static str {
         "SHARED PACKET IDENTIFIER INDEX NOT FOUND",
         "SPLICE REQUEST FAILED",
         "SPLICE REQUEST REJECTED: BAD PARAMETER",
-        "SPLICE REQUEST TOO LATE",
+        "SPLICE REQUEST TOO LATE: PRE-ROLL TOO SMALL",
         "TIME TYPE NOT SUPPORTED",
         "UNKNOWN FAILURE",
         "UNKNOWN OPERATION",
@@ -81,33 +92,43 @@ pub fn result_name(number: u16) -> &'static str {
     number.checked_sub(result::SUCCESS).and_then(|position| NAMES.get(usize::from(position))).copied().unwrap_or("")
 }
 
-/// The time() of an alive message.
+/// The time() of an alive message (table 12-1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionTime {
-    /// Since 6 January 1980.
+    /// Since 6 January 1980, with the leap seconds since then counted in (section 12.4.1).
     pub seconds: u32,
     pub microseconds: u32,
 }
 
 impl SessionTime {
-    /// Makes the time from seconds of UTC (Coordinated Universal Time) since 1970.
+    /// Makes the time from seconds of UTC (Coordinated Universal Time) since 1970, as the clock of a computer counts them.
     ///
-    /// Leap seconds are not added. Senders do not agree on them: the author of the dissector saw one that is 18 seconds off.
+    /// The leap seconds are added, as section 12.4.1 says. Senders do not agree on them: the author of the dissector saw one that is 18
+    /// seconds from the others. So a clock that is that far away is no fault of the clock (the listener and the connection allow 30 seconds).
     pub fn from_coordinated(seconds: f64) -> SessionTime {
         let microseconds = (seconds.max(0.0) * 1e6) as u64;
-        SessionTime { seconds: ((microseconds / 1_000_000) as u32).wrapping_sub(SECONDS_TO_1980), microseconds: (microseconds % 1_000_000) as u32 }
+        SessionTime {
+            seconds: ((microseconds / 1_000_000) as u32).wrapping_sub(SECONDS_TO_1980).wrapping_add(LEAP_SECONDS_SINCE_1980),
+            microseconds: (microseconds % 1_000_000) as u32,
+        }
     }
 
-    /// Gives the time as seconds of UTC since 1970, with no regard to leap seconds.
+    /// Gives the time as seconds of UTC since 1970, as the clock of a computer counts them.
     pub fn coordinated_seconds(self) -> f64 {
-        f64::from(SECONDS_TO_1980) + f64::from(self.seconds) + f64::from(self.microseconds) / 1e6
+        f64::from(SECONDS_TO_1980) - f64::from(LEAP_SECONDS_SINCE_1980) + f64::from(self.seconds) + f64::from(self.microseconds) / 1e6
+    }
+
+    /// Tells if the sender gave a time. All zero: it does not use the time (sections 9.2.1.1 and 9.2.2.1).
+    pub fn is_told(self) -> bool {
+        self.seconds != 0 || self.microseconds != 0
     }
 }
 
 /// What a single_operation_message says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SingleOperation {
-    /// The answer to a message that has no answer of its own.
+    /// An answer that is only a result (table 9-12). The standard sends it after the two control word requests (table 9-13) and names it for
+    /// news that nobody asked for (table 8-3); this module also answers with it where no other answer fits.
     GeneralResponse,
     /// The first message of a session.
     InitialiseRequest,

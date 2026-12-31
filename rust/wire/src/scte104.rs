@@ -12,15 +12,28 @@
 //! ```text
 //! reserved 0xFFFF (16)  message_size (16, the whole message)  protocol_version (8, 0)  automation_system_index (8)
 //! message_number (8)  splice_process_identifier_index (16)  scte35_protocol_version (8)  timestamp  operation_count (8)  operations
-//! timestamp: time_type (8): 0 none | 1 UTC (Coordinated Universal Time): seconds (32), microseconds (16) | 2 VITC: hours, minutes, seconds, frames (4 x 8)
-//!            | 3 GPI (General Purpose Interface): number (8), edge (8)
+//! timestamp: time_type (8): 0 none | 1 UTC (Coordinated Universal Time): seconds (32), microseconds in steps of 256 (16)
+//!            | 2 VITC: hours, minutes, seconds, frames (4 x 8) | 3 GPI (General Purpose Interface): number (8), edge (8)
 //! operation: operation_identifier (16), data_length (16), data
 //! ```
 //!
 //! The operations that this file knows: splice_request_data 0x0101 (a splice_insert), splice_null 0x0102,
 //! time_signal_request_data 0x0104 and insert_segmentation_descriptor_request_data 0x010B, and those of additions.rs. Any other is kept as
-//! bytes. The layout follows ANSI/SCTE 104 2012. The sub-segment fields that newer editions put after it (insert_sub_segment_info (8),
-//! sub_segment_num (8), sub_segments_expected (8)) are as a capture of m1tk4/wireshark-scte (MIT licence) has them.
+//! bytes.
+//!
+//! Where the layouts come from: ANSI/SCTE 104 2023. The message: table 8-2 and section 8.2.3.3. timestamp(): table 12-2 (see time.rs).
+//! splice_request_data: table 9-5, with the types of table 9-6; its last field, not_an_entry_flag, is optional (section 9.3.1.1): it is read
+//! and not kept, and never sent. time_signal_request_data: table 9-23. splice_null_request_data has no data (table 9-24).
+//! insert_segmentation_descriptor_request_data: table 9-29; its last three fields (insert_sub_segment_info, sub_segment_num,
+//! sub_segments_expected) may be left out, and the data length tells if they are there (the note at the end of section 9.8.7.1). The
+//! identifiers and what each operation is ("Normal", "Supplemental", "Control"): table 8-4, in [`operation::usage`].
+//!
+//! What belongs to what (sections 8.2.3.1 and 8.3.1): the operations are done in their order. A message begins with a Normal or a Control
+//! operation. A Supplemental operation changes the Normal operation before it, and the next Normal operation ends that one.
+//!
+//! How the pre-roll counts (sections 8.2.3.4 and 9.8.1.1): from the moment that the message is processed. That is the moment of its timestamp,
+//! or with time_type 0 the arrival of its last byte. The splice is the pre-roll after that. The shortest pre-roll of a splice_request that is
+//! not 0 is 4000 milliseconds (section 12.3).
 //!
 //! - additions.rs: the operations that add something to the splice or the time signal before them.
 //! - single.rs: the single_operation_message (init_request, alive_request, the answers).
@@ -32,7 +45,7 @@ pub mod additions;
 pub mod frames;
 pub mod parts;
 pub mod single;
-mod time;
+pub mod time;
 
 pub use additions::{Addition, InsertDescriptor, ProprietaryCommand, TimeOfDay, Tones, LARGEST_TIER};
 
@@ -65,6 +78,32 @@ pub mod operation {
     pub const PROPRIETARY_COMMAND: u16 = 0x010C;
     pub const INSERT_TIER: u16 = 0x010F;
     pub const INSERT_TIME_DESCRIPTOR: u16 = 0x0110;
+
+    /// What an operation is in table 8-4 of ANSI/SCTE 104 2023.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Usage {
+        /// An order of its own: it makes an SCTE 35 message.
+        Normal,
+        /// It changes the Normal operation before it.
+        Supplemental,
+        /// It changes the control words of the injector, or its audio channels.
+        Control,
+        /// Not in the table: reserved, or defined by a user.
+        NotInTheTable,
+    }
+
+    /// Gives what an operation is. Why: the judge checks that a message begins with an order, and what each addition belongs to.
+    pub fn usage(operation_identifier: u16) -> Usage {
+        match operation_identifier {
+            // inject_section_data, splice, splice_null, start_schedule_download, time_signal, transmit_schedule, proprietary_command
+            0x0100..=0x0105 | PROPRIETARY_COMMAND => Usage::Normal,
+            // component_mode, encrypted, the descriptors, schedule_component_mode, schedule_definition, tier, time, audio, alternate_break_duration
+            0x0106..=0x010B | 0x010D..=0x0111 | 0x0113 => Usage::Supplemental,
+            // insert_audio_provisioning, delete_ControlWord, update_ControlWord
+            0x0112 | 0x0300 | 0x0301 => Usage::Control,
+            _ => Usage::NotInTheTable,
+        }
+    }
 
     /// Tells if this crate has a type for the operation. Why: an unknown operation with such an identifier has the wrong length.
     pub fn is_known(operation_identifier: u16) -> bool {
@@ -136,13 +175,14 @@ pub struct SpliceInsert {
     pub splice_type: u8,
     pub event_identifier: u32,
     pub unique_program_identifier: u16,
-    /// How long before the splice the order is sent, in milliseconds (a splicer needs 4000 to 8000 for a normal splice).
+    /// pre_roll_time: how long after the message is processed the splice happens, in milliseconds. Only the two normal types use it; not 0, it is
+    /// at least 4000 (SCTE 104 sections 9.3.1.1 and 12.3).
     pub lead_time_milliseconds: u16,
     /// The length of the break in tenths of a second (0 = not told).
     pub break_duration_tenths: u16,
     pub available_number: u8,
     pub availables_expected: u8,
-    /// The splicer returns to the programme by itself when the duration is over.
+    /// The splicer returns to the programme by itself when the duration is over. It counts only with a duration that is not 0 (section 9.3.1.1).
     pub auto_return: bool,
 }
 
@@ -182,21 +222,31 @@ pub enum Operation {
     SpliceInsert(SpliceInsert),
     /// A heartbeat that the splicer answers with a splice_null.
     SpliceNull,
-    /// A time_signal: the pre-roll in milliseconds (it does nothing without a segmentation descriptor beside it).
+    /// A time_signal: the pre-roll of its descriptors in milliseconds, counted from the moment that the message is processed (section 9.8.1.1).
     TimeSignal { lead_time_milliseconds: u16 },
     Segmentation(Segmentation),
-    /// Something more about the splice or the time signal before it.
+    /// Something more about the order before it, or a proprietary command, which is an order of its own.
     Addition(Addition),
     /// An operation that this file does not read: its identifier and its data.
     Unknown { operation_identifier: u16, data: Vec<u8> },
 }
 
-/// When the message says the splice happens.
+impl Operation {
+    /// Gives the opID. Why: the judge looks up what the operation is in table 8-4 ([`operation::usage`]).
+    pub fn operation_identifier(&self) -> u16 {
+        operation_data(self).0
+    }
+}
+
+/// When the message is processed: its pre-rolls count from then (table 12-2; time.rs has the meaning of the numbers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timestamp {
+    /// On arrival.
     None,
+    /// `seconds`: since 6 January 1980 with the leap seconds. `microseconds`: the 16 bits as sent, and one step is 256 microseconds.
     Utc { seconds: u32, microseconds: u16 },
     Vitc { hours: u8, minutes: u8, seconds: u8, frames: u8 },
+    /// `edge`: 0 from open to closed, 1 from closed to open.
     Gpi { number: u8, edge: u8 },
 }
 

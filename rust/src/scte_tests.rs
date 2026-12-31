@@ -45,6 +45,8 @@ fn the_judge_tells_what_is_wrong() {
     let mut judge = Judge::default();
     let short = judge.hear(&bytes(&cue(SpliceType::StartNormal, 5, 1000, 300, false)), true, 1.0).unwrap();
     assert!(short.reasons.iter().any(|reason| reason.contains("pre-roll 1000 ms")));
+    // the injector makes its message all the same and answers "pre-roll too small" (SCTE 104 section 9.3.1.2)
+    assert_eq!((short.verdict, short.result), (Verdict::Warn, result::TOO_LATE));
     let again = judge.hear(&bytes(&cue(SpliceType::StartNormal, 5, 4000, 300, false)), true, 10.0).unwrap();
     assert!(again.reasons.iter().any(|reason| reason.contains("was used before")));
     assert!(again.reasons.iter().any(|reason| reason.contains("still open")));
@@ -52,7 +54,8 @@ fn the_judge_tells_what_is_wrong() {
     let lonely = other.hear(&bytes(&cue(SpliceType::EndNormal, 9, 4000, 0, false)), true, 1.0).unwrap();
     assert_eq!(lonely.verdict, Verdict::Warn);
     let zero = other.hear(&bytes(&cue(SpliceType::StartNormal, 10, 4000, 0, true)), true, 2.0).unwrap();
-    assert_eq!(zero.verdict, Verdict::Fail);
+    assert_eq!((zero.verdict, zero.result), (Verdict::Warn, result::SUCCESS), "auto_return counts only with a duration");
+    assert!(other.tick(1000.0).is_none(), "and such a break has no length to be over");
     let damaged = other.hear(&bytes(&cue(SpliceType::StartNormal, 11, 4000, 300, false)), false, 3.0).unwrap();
     assert_eq!(damaged.verdict, Verdict::Fail);
     let nonsense = other.hear(&[1, 2, 3], true, 4.0).unwrap();
@@ -147,13 +150,23 @@ fn a_timestamp_moves_the_break_and_a_late_order_is_a_fault() {
     let now = 1_800_000_000.0;
     let at = |number: u8, timestamp| bytes(&Message { message_number: number, timestamp, ..cue(SpliceType::StartNormal, u32::from(number), 4000, 300, false) });
     let mut judge = Judge::default();
-    let ahead = judge.hear(&at(1, Timestamp::Utc { seconds: now as u32 + 60, microseconds: 0 }), true, now).unwrap();
+    let ahead = judge.hear(&at(1, Timestamp::of_coordinated(now + 60.0)), true, now).unwrap();
     assert_eq!(ahead.verdict, Verdict::Ok, "{:?}", ahead.reasons);
     assert_eq!(judge.break_state(now).unwrap().1, -64.0, "60 s and the pre-roll from now");
+    // a count from 1970 is read as the sender means it, and told
     let mut judge = Judge::default();
-    let late = judge.hear(&at(2, Timestamp::Utc { seconds: now as u32 - 10, microseconds: 0 }), true, now).unwrap();
+    let from_1970 = judge.hear(&at(9, Timestamp::Utc { seconds: now as u32 + 60, microseconds: 0 }), true, now).unwrap();
+    assert_eq!((from_1970.verdict, from_1970.result), (Verdict::Warn, result::SUCCESS));
+    assert!(from_1970.reasons[0].contains("counts from 1970"), "{:?}", from_1970.reasons);
+    assert_eq!(judge.break_state(now).unwrap().1, -64.0);
+    let mut judge = Judge::default();
+    let late = judge.hear(&at(2, Timestamp::of_coordinated(now - 30.0)), true, now).unwrap();
     assert_eq!((late.verdict, late.result), (Verdict::Fail, result::TOO_LATE));
-    assert!(late.reasons[0].contains("6.0 s after"), "{:?}", late.reasons);
+    assert!(late.reasons[0].contains("26.0 s after"), "{:?}", late.reasons);
+    // 6 s late: late, or a sender without the 18 leap seconds. The judge cannot tell, so it does not refuse
+    let doubt = judge.hear(&at(10, Timestamp::of_coordinated(now - 10.0)), true, now).unwrap();
+    assert_eq!((doubt.verdict, doubt.result), (Verdict::Warn, result::SUCCESS));
+    assert!(doubt.reasons[0].contains("leap seconds"), "{:?}", doubt.reasons);
     let old = judge.hear(&at(3, Timestamp::Utc { seconds: 1, microseconds: 0 }), true, now).unwrap();
     assert!(old.reasons[0].contains("days from the time here"));
     // the timecode of the stream places a VITC timestamp
@@ -166,7 +179,8 @@ fn a_timestamp_moves_the_break_and_a_late_order_is_a_fault() {
     assert_eq!(judge.break_state(now).unwrap().1, -64.0);
     assert_eq!(judge.hear(&at(6, Timestamp::Vitc { hours: 9, minutes: 59, seconds: 50, frames: 0 }), true, now).unwrap().result, result::TOO_LATE);
     assert_eq!(judge.hear(&at(7, Timestamp::Vitc { hours: 24, minutes: 0, seconds: 0, frames: 0 }), true, now).unwrap().result, result::INVALID_MESSAGE_SYNTAX);
-    assert!(judge.hear(&at(8, Timestamp::Gpi { number: 5, edge: 2 }), true, now).unwrap().reasons.iter().any(|reason| reason.contains("contact 5")));
+    assert!(judge.hear(&at(8, Timestamp::Gpi { number: 5, edge: 1 }), true, now).unwrap().reasons.iter().any(|reason| reason.contains("contact 5")));
+    assert_eq!(judge.hear(&at(11, Timestamp::Gpi { number: 5, edge: 2 }), true, now).unwrap().result, result::INVALID_MESSAGE_SYNTAX);
 }
 
 #[test]
@@ -200,7 +214,29 @@ fn the_operations_beside_a_splice_are_judged() {
     ] {
         assert_eq!(beside(bad.clone()).0, verdict, "{bad:?}");
     }
-    assert!(judged(vec![Operation::Addition(Addition::Tier(1))]).2.contains("belongs to nothing"));
+    // a message begins with an order (SCTE 104 section 8.2.3.1)
+    let alone = judged(vec![Operation::Addition(Addition::Tier(1))]);
+    assert!(alone.0 == Verdict::Fail && alone.2.contains("begins with operation 0x010F"), "{alone:?}");
+    // a proprietary command is an order of its own (table 8-4), so a tier may follow it, and a time descriptor should not
+    let command = || Operation::Addition(Addition::Proprietary(wbs_anc_wire::scte104::ProprietaryCommand { identifier: 1, command: 2, data: Vec::new() }));
+    assert_eq!(judged(vec![command()]).0, Verdict::Ok);
+    assert_eq!(judged(vec![command(), Operation::Addition(Addition::Tier(1))]).0, Verdict::Ok);
+    assert!(judged(vec![command(), Operation::Addition(Addition::Time(time))]).2.contains("belongs to a splice"));
+    // the keys A to D are in SCTE 104
+    assert_eq!(beside(Addition::Tones(Tones { lead_time_tenths: 15, keys: b"12AD".to_vec() })).0, Verdict::Warn);
+    // the tones end before the splice: 5 s of tones on a pre-roll of 4 s
+    let splice = |lead_time| Operation::SpliceInsert(SpliceInsert { splice_type: 1, event_identifier: 1, unique_program_identifier: 1, lead_time_milliseconds: lead_time, break_duration_tenths: 300, available_number: 0, availables_expected: 0, auto_return: true });
+    let tones = |tenths| Operation::Addition(Addition::Tones(Tones { lead_time_tenths: tenths, keys: b"12".to_vec() }));
+    assert_eq!(judged(vec![splice(4000), tones(40)]).0, Verdict::Ok);
+    assert!(judged(vec![splice(4000), tones(50)]).2.contains("the tones end 5000 ms before"));
+    // an operation that is not known is named in the answer (table 14-1)
+    let mut judge = Judge::default();
+    let unknown = judge.hear(&bytes(&Message { operations: vec![Operation::SpliceNull, Operation::Unknown { operation_identifier: 0x0111, data: vec![0] }], ..Message::of(1, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!((unknown.result, unknown.result_extension), (result::UNKNOWN_OPERATION, 0x0111));
+    let version = judge.hear(&bytes(&Message { protocol_version: 1, ..Message::of(2, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!(version.result, result::VERSION_MISMATCH);
+    let section_version = judge.hear(&bytes(&Message { scte35_protocol_version: 1, ..Message::of(3, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!((section_version.verdict, section_version.result), (Verdict::Fail, result::INVALID_MESSAGE_SYNTAX));
 }
 
 #[test]

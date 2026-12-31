@@ -8,9 +8,20 @@
 //! - It has at most [`MOST_SESSIONS`] connections, takes messages of at most 4096 bytes, and closes a connection that sends no whole message for
 //!   [`LONGEST_SILENCE`].
 //!
-//! The session, as far as the captures of m1tk4/wireshark-scte (MIT licence) show it, the rest from memory: init_request, init_response, then orders
-//! (each has an inject_response, and an inject_complete_response when it is done) and an alive_request now and then. The number in an answer is that
-//! of the request.
+//! The session (ANSI/SCTE 104 2023, sections 9.1, 9.2 and 9.6; the captures of m1tk4/wireshark-scte (MIT licence) show the same): init_request,
+//! init_response, then orders and an alive_request now and then. The number in an answer is that of the request.
+//!
+//! - Each order has an inject_response (section 9.6.2). An inject_complete_response tells that the SCTE 35 messages of an order went out, and
+//!   is not sent when there are none (section 9.6.3). This listener makes none, so it never sends one.
+//! - One injector has one automation system at a time (section 9.1). The injector is named by the DPI_PID_index of init_request, so a second
+//!   init_request with an index that another connection holds is answered "injector already in use" (result 110), and that connection can
+//!   start no session with it. Connections with other indexes are served side by side.
+//! - An init_request that asks for another protocol_version is accepted with version 0 in the answer: the lesser of the two counts
+//!   (section 9.1). Any later message with another version is answered "version mismatch" (result 127).
+//! - An operation that is not known is answered with result 125 and its identifier in the result extension (table 14-1). The standard names no
+//!   answer for an unknown single_operation_message, and none for a size that cannot be right; general_response is our choice for both.
+//! - The standard asks an automation system for an alive_request after 60 seconds without traffic (section 9.2). It names no time after which
+//!   an injector closes a silent connection: [`LONGEST_SILENCE`] is our choice.
 //!
 //! API (Application Programming Interface), in /api/scte: `{listener: {enable, interface, port, clear}}`.
 
@@ -20,7 +31,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use wbs_anc_wire::scte104::frames::SESSION_PORT;
-use wbs_anc_wire::scte104::single::{result, SessionTime, SingleMessage, SingleOperation};
+use wbs_anc_wire::scte104::single::{result, SessionTime, SingleMessage, SingleOperation, NO_RESULT};
 use wbs_anc_wire::scte104::MULTIPLE_OPERATION;
 
 use crate::lock;
@@ -44,9 +55,11 @@ struct Session {
 struct Talk {
     /// The number of the connection. Why: two automation systems may use one message number at the same time.
     source: u64,
-    /// init_request came.
-    initialised: bool,
+    /// The DPI_PID_index of the init_request that was accepted: the injector that this connection holds. None: no session yet.
+    injector: Option<u16>,
     messages: u64,
+    /// The last result that this end answered. None: no answer yet.
+    last_result: Option<u16>,
 }
 
 /// The socket and its connections.
@@ -70,8 +83,10 @@ impl Server {
         let mut events = Vec::new();
         self.accept(now, &mut events);
         let longest_silence = self.longest_silence;
+        // who holds which injector: a session that starts in this turn is added, so that two cannot start with one index
+        let mut held: Vec<(u64, u16)> = self.sessions.iter().filter_map(|session| Some((session.talk.source, session.talk.injector?))).collect();
         self.sessions.retain_mut(|session| {
-            let Err(ended) = session.turn(judge, now, longest_silence, &mut events) else { return true };
+            let Err(ended) = session.turn(judge, now, longest_silence, &mut held, &mut events) else { return true };
             events.push(Event::of(now, None, format!("CONNECTION FROM {} ENDED", session.peer), if ended == Ended::Closed { Vec::new() } else { vec![warn(ended.to_string())] }));
             false
         });
@@ -89,19 +104,20 @@ impl Server {
             let Ok(link) = Link::new(stream) else { continue };
             self.accepted += 1;
             events.push(Event::of(now, None, format!("CONNECTION FROM {peer}"), Vec::new()));
-            self.sessions.push(Session { link, peer, since: Instant::now(), talk: Talk { source: self.accepted, initialised: false, messages: 0 } });
+            self.sessions.push(Session { link, peer, since: Instant::now(), talk: Talk { source: self.accepted, injector: None, messages: 0, last_result: None } });
         }
     }
 }
 
 impl Session {
-    fn turn(&mut self, judge: &mut Judge, now: f64, longest_silence: Duration, events: &mut Vec<Event>) -> Result<(), Ended> {
+    fn turn(&mut self, judge: &mut Judge, now: f64, longest_silence: Duration, held: &mut Vec<(u64, u16)>, events: &mut Vec<Event>) -> Result<(), Ended> {
         self.link.flush()?;
         let (messages, ended) = self.link.receive();
         for message in messages {
-            let (answers, event) = self.talk.answer(&message, judge, now);
+            let (answers, event) = self.talk.answer(&message, judge, held, now);
             events.extend(event);
             for answer in answers {
+                self.talk.last_result = Some(answer.result);
                 self.link.send(&answer.encode())?;
             }
         }
@@ -121,13 +137,13 @@ impl Session {
 
 impl Talk {
     /// Judges one whole message. Gives the answers and the line for the log.
-    fn answer(&mut self, bytes: &[u8], judge: &mut Judge, now: f64) -> (Vec<SingleMessage>, Option<Event>) {
+    fn answer(&mut self, bytes: &[u8], judge: &mut Judge, held: &mut Vec<(u64, u16)>, now: f64) -> (Vec<SingleMessage>, Option<Event>) {
         self.messages += 1;
         if bytes.starts_with(&MULTIPLE_OPERATION.to_be_bytes()) {
             return self.answer_order(bytes, judge, now);
         }
         match SingleMessage::decode(bytes) {
-            Ok(message) => self.answer_single(message, now),
+            Ok(message) => self.answer_single(message, held, now),
             // the size is already right, so only a header that is too short comes here, and the size limit keeps that away
             Err(error) => (Vec::new(), Some(Event::of(now, None, "UNREADABLE MESSAGE".into(), vec![warn(error.to_string())]))),
         }
@@ -136,38 +152,53 @@ impl Talk {
     fn answer_order(&mut self, bytes: &[u8], judge: &mut Judge, now: f64) -> (Vec<SingleMessage>, Option<Event>) {
         // The first 12 bytes are there: Frames gives no shorter message.
         let (automation_system_index, message_number) = (bytes[5], bytes[6]);
-        let findings = if self.initialised { Vec::new() } else { vec![warn("an order before init_request")] };
+        let findings = if self.injector.is_some() { Vec::new() } else { vec![warn("an order before init_request")] };
         let event = judge.hear_message(bytes, self.source, findings, now);
         // the repeat of an order that was just judged was accepted or refused then; here it is only received
-        let result = event.as_ref().map_or(result::SUCCESS, |event| event.result);
-        let message = |operation| SingleMessage {
+        let (result, result_extension) = event.as_ref().map_or((result::SUCCESS, NO_RESULT), |event| (event.result, event.result_extension));
+        // No inject_complete_response: it tells that SCTE 35 messages went out, and none is made here (section 9.6.3).
+        let answer = SingleMessage {
             result,
+            result_extension,
             automation_system_index,
             splice_process_identifier_index: u16::from_be_bytes([bytes[7], bytes[8]]),
-            ..SingleMessage::request(message_number, operation)
+            ..SingleMessage::request(message_number, SingleOperation::InjectResponse { message_number })
         };
-        let mut answers = vec![message(SingleOperation::InjectResponse { message_number })];
-        if result == result::SUCCESS {
-            // no SCTE 35 message is made here, so their number is 0
-            answers.push(message(SingleOperation::InjectCompleteResponse { message_number, cue_message_count: 0 }));
-        }
-        (answers, event)
+        (vec![answer], event)
     }
 
-    fn answer_single(&mut self, request: SingleMessage, now: f64) -> (Vec<SingleMessage>, Option<Event>) {
+    /// Answers init_request: the injector with this index is free, or this connection holds it already.
+    fn start(&mut self, injector: u16, held: &mut Vec<(u64, u16)>, findings: &mut Vec<crate::scte::Finding>) -> u16 {
+        if held.iter().any(|(source, index)| *index == injector && *source != self.source) {
+            findings.push(warn(format!("another connection holds the injector with DPI_PID_index {injector}: one injector has one automation system at a time (SCTE 104 section 9.1)")));
+            return result::INJECTOR_IN_USE;
+        }
+        held.retain(|(source, _)| *source != self.source);
+        held.push((self.source, injector));
+        self.injector = Some(injector);
+        result::SUCCESS
+    }
+
+    fn answer_single(&mut self, request: SingleMessage, held: &mut Vec<(u64, u16)>, now: f64) -> (Vec<SingleMessage>, Option<Event>) {
         let mut findings = Vec::new();
         let mut result = result::SUCCESS;
-        if request.protocol_version != 0 {
+        let mut result_extension = NO_RESULT;
+        let other_version = request.protocol_version != 0;
+        if other_version && request.operation != SingleOperation::InitialiseRequest {
             findings.push(warn(format!("protocol_version is {}: SCTE 104 defines 0", request.protocol_version)));
-            result = result::INVALID_VERSION;
+            result = result::VERSION_MISMATCH;
         }
         let (operation, summary) = match &request.operation {
             SingleOperation::InitialiseRequest => {
-                self.initialised = result == result::SUCCESS;
+                if other_version {
+                    findings.push(warn(format!("init_request asks for protocol_version {}: this end has 0, and the lesser of the two counts (SCTE 104 section 9.1)", request.protocol_version)));
+                }
+                result = self.start(request.splice_process_identifier_index, held, &mut findings);
                 (SingleOperation::InitialiseResponse, "INIT REQUEST".to_string())
             }
             SingleOperation::AliveRequest { time } => {
-                let difference = time.map_or(0.0, |time| time.coordinated_seconds() - now);
+                // a time of all zero: the sender does not use it (section 9.2.1.1)
+                let difference = time.filter(|time| time.is_told()).map_or(0.0, |time| time.coordinated_seconds() - now);
                 if difference.abs() > FARTHEST_CLOCK {
                     findings.push(warn(format!("the clock of the automation system is {difference:.1} s from the clock here")));
                 }
@@ -175,7 +206,7 @@ impl Talk {
             }
             SingleOperation::Unknown { operation_identifier, data } => {
                 findings.push(warn(format!("operation {operation_identifier:#06X} ({} data bytes) is not one that this listener knows, or its length is wrong", data.len())));
-                result = result::UNKNOWN_OPERATION;
+                (result, result_extension) = (result::UNKNOWN_OPERATION, *operation_identifier);
                 (SingleOperation::GeneralResponse, format!("OPERATION {operation_identifier:#06X}"))
             }
             // An answer to an answer would never end.
@@ -184,7 +215,7 @@ impl Talk {
         // an alive_request with nothing wrong comes all the time, and tells nothing new
         let quiet = matches!(request.operation, SingleOperation::AliveRequest { .. }) && findings.is_empty();
         let event = (!quiet).then(|| Event::of(now, Some(request.message_number), summary, findings));
-        (vec![SingleMessage { result, operation, protocol_version: 0, result_extension: SingleMessage::request(0, SingleOperation::InitialiseRequest).result_extension, ..request }], event)
+        (vec![SingleMessage { result, operation, protocol_version: 0, result_extension, ..request }], event)
     }
 }
 
@@ -292,7 +323,9 @@ impl Listener {
     fn show(&mut self, server: Option<&Server>) {
         self.listening = server.is_some();
         self.sessions = server.map_or(Vec::new(), |server| {
-            server.sessions.iter().map(|session| json!({"peer": session.peer.to_string(), "seconds": session.since.elapsed().as_secs(), "messages": session.talk.messages, "initialised": session.talk.initialised})).collect()
+            server.sessions.iter().map(|session| json!({"peer": session.peer.to_string(), "seconds": session.since.elapsed().as_secs(), "messages": session.talk.messages, "initialised": session.talk.injector.is_some(),
+                    "splice_process_identifier_index": session.talk.injector, "last_result": session.talk.last_result,
+                    "last_result_name": session.talk.last_result.map(wbs_anc_wire::scte104::single::result_name)})).collect()
         });
         if let Some(server) = server {
             (self.accepted, self.refused) = (server.accepted, server.refused);

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 
 use wbs_anc_wire::scte104::frames::Frames;
 use wbs_anc_wire::scte104::parts::{split, PartError, Reassembly, Whole, LONGEST_REASSEMBLY_SECONDS};
+use wbs_anc_wire::scte104::operation::{usage, Usage};
 use wbs_anc_wire::scte104::single::{result_name, SessionTime, SingleMessage, SingleOperation, NO_RESULT};
+use wbs_anc_wire::scte104::time::Count;
 use wbs_anc_wire::scte104::{
     decode, encode, Addition, DecodeError, InsertDescriptor, Message, Operation, ProprietaryCommand, Segmentation, SpliceInsert, SubSegments, TimeOfDay, Timestamp, Tones,
     MAXIMUM_MESSAGE_BYTES, MULTIPLE_OPERATION,
@@ -101,9 +103,10 @@ fn the_captured_session_messages_have_their_fields() {
     assert_eq!((single("init_response").operation, single("init_response").result), (SingleOperation::InitialiseResponse, 100));
     assert_eq!(single("alive_request-short").operation, SingleOperation::AliveRequest { time: None });
     let SingleOperation::AliveRequest { time: Some(time) } = single("alive_request-long").operation else { panic!() };
-    // 8 January 2026, 03:48:15.257 UTC (Coordinated Universal Time), when the time counts from 1980
-    assert_eq!(time.coordinated_seconds(), 1_767_844_095.257);
-    assert_eq!(SessionTime::from_coordinated(1_767_844_095.257), time);
+    // 8 January 2026, 03:47:57.257 UTC (Coordinated Universal Time): the count is from 1980 and has the 18 leap seconds in it (section 12.4.1)
+    assert_eq!(time.coordinated_seconds(), 1_767_844_077.257);
+    assert_eq!(SessionTime::from_coordinated(1_767_844_077.257), time);
+    assert!(time.is_told() && !SessionTime { seconds: 0, microseconds: 0 }.is_told());
     let injected = single("inject_response");
     assert_eq!((injected.operation, injected.message_number, injected.splice_process_identifier_index), (SingleOperation::InjectResponse { message_number: 0xB0 }, 2, 4000));
     assert_eq!(single("inject_complete_response-scte104_cli_npm").operation, SingleOperation::InjectCompleteResponse { message_number: 3, cue_message_count: 0 });
@@ -147,6 +150,29 @@ fn single_messages_go_there_and_back() {
     assert_eq!(result_name(100), "SUCCESS");
     assert_eq!(result_name(125), "UNKNOWN OPERATION");
     assert_eq!((result_name(99), result_name(128), result_name(129)), ("", "ANSWER OF A PROXY", ""));
+}
+
+#[test]
+fn each_operation_is_what_table_8_4_says() {
+    for normal in [0x0100, 0x0101, 0x0102, 0x0103, 0x0104, 0x0105, 0x010C] {
+        assert_eq!(usage(normal), Usage::Normal, "{normal:#06X}");
+    }
+    for supplemental in [0x0106, 0x0107, 0x0108, 0x0109, 0x010A, 0x010B, 0x010D, 0x010E, 0x010F, 0x0110, 0x0111, 0x0113] {
+        assert_eq!(usage(supplemental), Usage::Supplemental, "{supplemental:#06X}");
+    }
+    for control in [0x0112, 0x0300, 0x0301] {
+        assert_eq!(usage(control), Usage::Control, "{control:#06X}");
+    }
+    for other in [0x0000, 0x00FF, 0x0114, 0x02FF, 0x0302, 0xC000, 0xFFFF] {
+        assert_eq!(usage(other), Usage::NotInTheTable, "{other:#06X}");
+    }
+}
+
+#[test]
+fn the_keys_of_the_standard_are_more_than_those_of_the_descriptor() {
+    let tones = |keys: &[u8]| Tones { lead_time_tenths: 0, keys: keys.to_vec() };
+    assert!(tones(b"0123456789*#ABCD").are_keys_of_the_standard() && !tones(b"12E").are_keys_of_the_standard() && !tones(b"a").are_keys_of_the_standard());
+    assert!(tones(b"12*#").are_valid() && !tones(b"12A").are_valid() && !tones(b"").are_valid() && !tones(b"12345678").are_valid());
 }
 
 #[test]
@@ -302,17 +328,26 @@ fn timestamps_are_checked_and_placed() {
     assert_eq!(timestamp("timestamp-GPI"), Timestamp::Gpi { number: 5, edge: 2 });
     let sent = timestamp("timestamp-UTC");
     let Timestamp::Utc { seconds, microseconds } = sent else { panic!() };
-    // the capture counts from 1970; another sender counts from 1980
+    // the capture counts from 1970, which the standard does not have; one step of the microseconds is 256
     let near = f64::from(seconds) + 5.0;
-    let placed = sent.coordinated_seconds(near).unwrap();
-    assert!((placed - f64::from(seconds) - f64::from(microseconds) / 1e6).abs() < 1e-3);
-    let other = Timestamp::Utc { seconds: seconds - 315_964_800, microseconds };
-    assert_eq!(other.coordinated_seconds(near), Some(placed));
+    let (placed, count) = sent.placed(near).unwrap();
+    assert_eq!(count, Count::From1970);
+    assert!((placed - f64::from(seconds) - f64::from(microseconds) * 256.0 / 1e6).abs() < 1e-6);
+    assert_eq!(sent.coordinated_seconds(near), Some(placed));
+    // the standard: from 6 January 1980, with the 18 leap seconds counted in (section 12.5.1)
+    let standard = Timestamp::Utc { seconds: seconds - 315_964_800 + 18, microseconds };
+    assert_eq!(standard.placed(near), Some((placed, Count::Standard)));
+    let made = Timestamp::of_coordinated(placed);
+    assert_eq!(made, standard);
+    assert_eq!(Timestamp::of_coordinated(1_800_000_000.999_999), Timestamp::Utc { seconds: 1_800_000_000 - 315_964_800 + 18, microseconds: 3906 });
+    assert!(Timestamp::Utc { seconds: 1, microseconds: 3907 }.fault().is_some(), "over a second");
     let time = Timestamp::Vitc { hours: 0, minutes: 0, seconds: 10, frames: 0 };
     assert_eq!(time.seconds_after_timecode(86_395.0), Some(15.0), "over midnight");
     assert_eq!(time.seconds_after_timecode(20.0), Some(-10.0));
     assert_eq!((time.fault(), sent.fault()), (None, None));
-    assert_eq!(timestamp("timestamp-GPI").fault(), None);
+    // the capture has an edge that section 12.5.1 does not have
+    assert!(timestamp("timestamp-GPI").fault().unwrap().contains("GPI_edge is 2"));
+    assert_eq!((Timestamp::Gpi { number: 5, edge: 0 }.fault(), Timestamp::Gpi { number: 255, edge: 1 }.fault()), (None, None));
     for (hours, minutes, seconds, frames) in [(24, 0, 0, 0), (0, 60, 0, 0), (0, 0, 60, 0), (0, 0, 0, 60)] {
         assert!(Timestamp::Vitc { hours, minutes, seconds, frames }.fault().is_some());
     }
