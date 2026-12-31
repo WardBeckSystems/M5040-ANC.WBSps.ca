@@ -48,7 +48,6 @@
         "DeviceInfo",
         "X-State",
         "X-ParameterList",
-        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [
@@ -725,7 +724,6 @@
         "DeviceInfo",
         "X-State",
         "X-ParameterList",
-        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [

@@ -15,7 +15,7 @@ Draft, under the development manufacturer identifier 7D. Written by `midi2_profi
 
 ## anc (bucket MOIP, 16)
 
-Profile `7D 00 00 10 01`. Resources: ResourceList, DeviceInfo, X-State, X-ParameterList, X-Blocks, X-Blocks.
+Profile `7D 00 00 10 01`. Resources: ResourceList, DeviceInfo, X-State, X-ParameterList, X-Blocks.
 
 Blocks and connections: [BLOCKS.md](../BLOCKS.md).
 
@@ -72,7 +72,7 @@ An input reads `null` when nothing is connected, `connected` when the Tap does n
 
 ## captions (bucket MXL, 17)
 
-Profile `7D 00 00 11 01`. Resources: ResourceList, DeviceInfo, X-State, X-ParameterList, X-Blocks, X-Blocks.
+Profile `7D 00 00 11 01`. Resources: ResourceList, DeviceInfo, X-State, X-ParameterList, X-Blocks.
 
 Blocks and connections: [BLOCKS.md](../BLOCKS.md).
 
