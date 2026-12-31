@@ -1,0 +1,9 @@
+/tmp/claude-1000/s/713423909503/scratchpad/anc/target/complexity/debug/deps/unicode_segmentation-831b8f3b3cbbad14.d: /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs
+
+/tmp/claude-1000/s/713423909503/scratchpad/anc/target/complexity/debug/deps/libunicode_segmentation-831b8f3b3cbbad14.rmeta: /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs /home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs
+
+/home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/lib.rs:
+/home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/grapheme.rs:
+/home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/sentence.rs:
+/home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/word.rs:
+/home/anthony/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-segmentation-1.14.0/src/tables.rs:

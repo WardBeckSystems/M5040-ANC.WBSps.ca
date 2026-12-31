@@ -644,6 +644,7 @@ Crate [`wbs-anc-wire`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tre
 | `fn mark(udw: &[u8]) -> Mark` (`destination`) | Reads the mark of a record. |
 | `const DID: u8 = 0x41` (`scte104`) | The data identifier of an SCTE 104 ANC (Ancillary data) packet. |
 | `const SDID: u8 = 0x07` (`scte104`) | The secondary data identifier of an SCTE 104 ANC packet. |
+| `const PAYLOAD_DESCRIPTOR: u8 = 0x08` (`scte104`) | The ST 2010 payload descriptor of a whole message in one packet. |
 | `const MULTIPLE_OPERATION: u16 = 0xFFFF` (`scte104`) | The reserved word that begins a multiple_operation_message. |
 | `enum SpliceType` (`scte104`) | What a splice_insert does (SCTE 104, splice_insert_type). |
 | `fn of(number: u8) -> Option<SpliceType>` (`scte104`, `SpliceType`) | Gives the type of its number, or None. |
@@ -657,8 +658,10 @@ Crate [`wbs-anc-wire`](https://github.com/WardBeckSystems/M5040-ANC.WBSps.ca/tre
 | `struct Message` (`scte104`) | One SCTE 104 multiple_operation_message. |
 | `fn of(message_number: u8, operation: Operation) -> Message` (`scte104`, `Message`) | Gives a message of one operation, protocol 0, no timestamp. |
 | `enum DecodeError` (`scte104`) | – |
-| `fn encode(message: &Message) -> Vec<u8>` (`scte104`) | Gives the user data words of a message (the bytes of the ANC packet). |
-| `fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError>` (`scte104`) | Reads the user data words of an SCTE 104 packet. |
+| `fn user_data_words(message: &Message) -> Vec<u8>` (`scte104`) | Gives the user data words of the ANC packet that carries a message. |
+| `fn read_user_data_words(words: &[u8]) -> Result<(Message, u16), DecodeError>` (`scte104`) | Reads the user data words of an SCTE 104 packet. |
+| `fn encode(message: &Message) -> Vec<u8>` (`scte104`) | Gives the bytes of a message (without the ST 2010 payload descriptor). |
+| `fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError>` (`scte104`) | Reads the bytes of a message. |
 | `fn segmentation_name(type_identifier: u8) -> &'static str` (`scte104`) | Gives the name of a segmentation_type_id (SCTE 35 table 22), or "" when it is not one. |
 | `fn segmentation_starts(type_identifier: u8) -> bool` (`scte104`) | Tells if a segmentation_type_id starts something (its end is the next code), ends it, or neither. |
 | `fn segmentation_end_of(type_identifier: u8) -> Option<u8>` (`scte104`) | Gives the code that ends what `type_identifier` starts, or None when it starts nothing. |

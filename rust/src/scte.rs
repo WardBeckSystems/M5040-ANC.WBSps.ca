@@ -49,6 +49,8 @@ const REPEAT_WINDOW: f64 = 2.0;
 const OVERDUE_SECONDS: f64 = 5.0;
 /// The shortest pre-roll of a normal splice that a splicer can act on, in milliseconds (SCTE 104 recommends 4000 to 8000).
 const SHORTEST_LEAD_TIME: u16 = 4000;
+/// The longest UPID (Unique Program Identifier) that is sent. Why: the whole message must fit in the 255 user data words of one packet.
+const LONGEST_UPID: usize = 200;
 
 /// Gives 239.40.<host octet 4>.3: the group of the SCTE stream (the generator is .1 and the chat room .2).
 pub fn scte_group() -> Ipv4Addr {
@@ -155,7 +157,7 @@ impl Judge {
         if !anc_clean {
             findings.push(fail("ST 291 parity or checksum is wrong: the packet was damaged on the way"));
         }
-        let decoded = scte104::decode(udw);
+        let decoded = scte104::read_user_data_words(udw);
         let (message, size) = match decoded {
             Ok(pair) => pair,
             Err(error) => {
@@ -177,8 +179,9 @@ impl Judge {
         }
         self.last_by_number.insert(message.message_number, (udw.to_vec(), now));
         self.messages += 1;
-        if size as usize != udw.len() {
-            findings.push(fail(format!("message_size says {size} bytes, the packet has {}", udw.len())));
+        let message_bytes = udw.len() - 1; // the first word is the payload descriptor
+        if size as usize != message_bytes {
+            findings.push(fail(format!("message_size says {size} bytes, the packet has {message_bytes}")));
         }
         if message.protocol_version != 0 {
             findings.push(fail(format!("protocol_version is {}: SCTE 104 defines 0", message.protocol_version)));
@@ -225,6 +228,8 @@ impl Judge {
         let duration_seconds = splice.break_duration_tenths as f64 / 10.0;
         let mut text = format!("{} #{}", kind.label(), splice.event_identifier);
         if kind.starts() {
+            // a break with auto_return that has run its length is over: the splicer is back in the programme
+            self.end_auto_return(now, 0.0);
             text.push_str(&format!(", {duration_seconds:.1} S{}", if splice.auto_return { ", AUTO RETURN" } else { "" }));
             if kind == SpliceType::StartNormal && splice.lead_time_milliseconds < SHORTEST_LEAD_TIME {
                 findings.push(warn(format!("pre-roll {} ms is under {SHORTEST_LEAD_TIME} ms: a splicer needs 4 to 8 seconds to act on a normal splice", splice.lead_time_milliseconds)));
@@ -313,10 +318,20 @@ impl Judge {
         text
     }
 
+    /// Closes a break with auto_return that has run its length and this many seconds more. Why: no cue in is needed for it.
+    fn end_auto_return(&mut self, now: f64, grace_seconds: f64) {
+        let over = self.open_break.as_ref().is_some_and(|open| open.auto_return && open.expected_seconds.is_some_and(|expected| now - open.started_at >= expected + grace_seconds));
+        if over {
+            self.open_break = None;
+        }
+    }
+
     /// Looks at the clock: a break over its duration with no cue in is a fault, said one time.
     ///
     /// Why: the receiver calls it each second; silence is also a finding.
     pub fn tick(&mut self, now: f64) -> Option<Event> {
+        // a cue in that arrives a little after the end still finds its break
+        self.end_auto_return(now, OVERDUE_SECONDS);
         let open = self.open_break.as_mut()?;
         let expected = open.expected_seconds?;
         if !open.told_overdue && !open.auto_return && now - open.started_at > expected + OVERDUE_SECONDS {
@@ -397,7 +412,7 @@ impl Generator {
     fn send(&mut self, operations: Vec<Operation>, summary: String) {
         self.message_number = self.message_number.wrapping_add(1);
         let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) };
-        let udw = scte104::encode(&message);
+        let udw = scte104::user_data_words(&message);
         self.pending.push_back(Pending { udw, sends_left: REPEATS, due: Instant::now() });
         self.note(summary);
     }
@@ -442,6 +457,9 @@ impl Generator {
         let duration_seconds = body.get("duration_seconds").and_then(Value::as_u64).unwrap_or(0).min(65535) as u16;
         let lead_time_milliseconds = body.get("pre_roll_milliseconds").and_then(Value::as_u64).unwrap_or(4000).min(65535) as u16;
         let upid = body.get("upid").and_then(Value::as_str).unwrap_or("").as_bytes().to_vec();
+        if upid.len() > LONGEST_UPID {
+            return Err(format!("segment.upid: {} bytes, at most {LONGEST_UPID}", upid.len()));
+        }
         let cancel = body.get("cancel").and_then(Value::as_bool).unwrap_or(false);
         let event_identifier = match body.get("event_identifier").and_then(Value::as_u64) {
             Some(given) => given as u32,
@@ -476,7 +494,7 @@ impl Generator {
         if self.heartbeat && self.last_heartbeat.is_none_or(|sent| now.duration_since(sent) >= Duration::from_secs(1)) {
             self.last_heartbeat = Some(now);
             self.message_number = self.message_number.wrapping_add(1);
-            let udw = scte104::encode(&Message { automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) });
+            let udw = scte104::user_data_words(&Message { automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) });
             self.pending.push_back(Pending { udw, sends_left: 1, due: now });
         }
         if !self.sequencer.enable {
@@ -883,7 +901,7 @@ mod tests {
     use super::*;
 
     fn bytes(message: &Message) -> Vec<u8> {
-        scte104::encode(message)
+        scte104::user_data_words(message)
     }
 
     fn cue(splice_type: SpliceType, event: u32, lead_time: u16, tenths: u16, auto_return: bool) -> Message {
@@ -946,6 +964,27 @@ mod tests {
         let late = judge.tick(25.0).expect("over its duration");
         assert_eq!(late.verdict, Verdict::Fail);
         assert!(judge.tick(26.0).is_none(), "said once");
+    }
+
+    #[test]
+    fn an_auto_return_break_ends_by_itself() {
+        let mut judge = Judge::default();
+        judge.hear(&bytes(&cue(SpliceType::StartNormal, 1, 4000, 100, true)), true, 0.0).unwrap();
+        let next = judge.hear(&bytes(&cue(SpliceType::StartNormal, 2, 4000, 100, true)), true, 15.0).unwrap();
+        assert_eq!(next.verdict, Verdict::Ok, "{:?}", next.reasons);
+        assert!(judge.tick(30.0).is_none());
+        assert!(judge.break_state(40.0).is_some(), "4 s pre-roll + 10 s break + 5 s of grace from 15 s: still open at 30 s");
+        assert!(judge.tick(34.0).is_none());
+        assert!(judge.break_state(34.0).is_none());
+    }
+
+    #[test]
+    fn a_upid_too_long_for_one_packet_is_refused() {
+        let mut generator = generator_state_for_test();
+        let body = |length: usize| serde_json::from_str::<Map<String, Value>>(&format!(r#"{{"type_identifier": 48, "upid": "{}"}}"#, "A".repeat(length))).unwrap();
+        assert!(generator.segment(&body(LONGEST_UPID + 1)).is_err());
+        generator.segment(&body(LONGEST_UPID)).unwrap();
+        assert!(generator.pending[0].udw.len() <= 255);
     }
 
     #[test]

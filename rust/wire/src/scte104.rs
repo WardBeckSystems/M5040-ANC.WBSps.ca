@@ -5,7 +5,8 @@
 //! Why: the SCTE bucket of the XTM (Ward-Beck XTM console) (user, 2026-12-22: "a new bucket that handles SCTE triggers, a receiver to test things
 //! and validate and also a few generators"). The generators write these messages and the receiver reads and judges them.
 //!
-//! The packet: DID (Data Identifier) 0x41, SDID (Secondary Data Identifier) 0x07 (ST 2010, "SCTE 104 over ST 291"), the user data words are one SCTE 104
+//! The packet: DID (Data Identifier) 0x41, SDID (Secondary Data Identifier) 0x07 (ST 2010, "SCTE 104 over ST 291"). The user data words are the
+//! ST 2010 payload descriptor (one byte, 0x08: version 1, the whole message is in this packet; bit 0 marks a duplicate) and then one SCTE 104
 //! multiple_operation_message:
 //!
 //! ```text
@@ -24,6 +25,10 @@
 pub const DID: u8 = 0x41;
 /// The secondary data identifier of an SCTE 104 ANC packet.
 pub const SDID: u8 = 0x07;
+/// The ST 2010 payload descriptor of a whole message in one packet: version 1, not continued, not following, not a duplicate.
+pub const PAYLOAD_DESCRIPTOR: u8 = 0x08;
+/// The bit of the payload descriptor that marks a duplicate message.
+const DUPLICATE_BIT: u8 = 0x01;
 /// The reserved word that begins a multiple_operation_message. Why: a single_operation_message begins with an operation identifier.
 pub const MULTIPLE_OPERATION: u16 = 0xFFFF;
 /// The fixed bytes before the operations: reserved, size, protocol, system, number, process identifier index, SCTE 35 version, time type, operation count.
@@ -172,6 +177,10 @@ pub enum DecodeError {
     TimeType(u8),
     /// The bytes end inside an operation or the timestamp.
     Truncated,
+    /// The user data words begin with the message itself: the ST 2010 payload descriptor is missing.
+    NoPayloadDescriptor,
+    /// A payload descriptor that this file does not read (a message split over packets, or another version).
+    PayloadDescriptor(u8),
 }
 
 impl std::fmt::Display for DecodeError {
@@ -181,6 +190,8 @@ impl std::fmt::Display for DecodeError {
             DecodeError::SingleOperation(word) => write!(formatter, "a single_operation_message (it begins with {word:#06X}, not 0xFFFF): not read here"),
             DecodeError::TimeType(number) => write!(formatter, "time_type {number}: only 0 none, 1 UTC, 2 VITC and 3 GPI exist"),
             DecodeError::Truncated => write!(formatter, "the bytes end inside an operation or the timestamp"),
+            DecodeError::NoPayloadDescriptor => write!(formatter, "the ST 2010 payload descriptor (0x08) is missing before the message"),
+            DecodeError::PayloadDescriptor(byte) => write!(formatter, "payload descriptor {byte:#04X}: only a whole version 1 message in one packet (0x08 or 0x09) is read"),
         }
     }
 }
@@ -223,7 +234,28 @@ fn operation_data(operation: &Operation) -> (u16, Vec<u8>) {
     }
 }
 
-/// Gives the user data words of a message (the bytes of the ANC packet). Why: the generators put them in a packet.
+/// Gives the user data words of the ANC packet that carries a message: the ST 2010 payload descriptor, then the message.
+///
+/// Why: the generators put them in a packet. A splicer does not read a message without the descriptor.
+pub fn user_data_words(message: &Message) -> Vec<u8> {
+    let mut words = vec![PAYLOAD_DESCRIPTOR];
+    words.extend(encode(message));
+    words
+}
+
+/// Reads the user data words of an ANC packet: the ST 2010 payload descriptor, then the message.
+///
+/// Why: the receiver reads each packet of DID 0x41 / SDID 0x07 with it.
+pub fn read_user_data_words(words: &[u8]) -> Result<(Message, u16), DecodeError> {
+    match words {
+        [] => Err(DecodeError::TooShort(0)),
+        [0xFF, 0xFF, ..] => Err(DecodeError::NoPayloadDescriptor),
+        [descriptor, message @ ..] if descriptor & !DUPLICATE_BIT == PAYLOAD_DESCRIPTOR => decode(message),
+        [descriptor, ..] => Err(DecodeError::PayloadDescriptor(*descriptor)),
+    }
+}
+
+/// Gives the bytes of a message (without the ST 2010 payload descriptor). Why: user_data_words() wraps them.
 pub fn encode(message: &Message) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(64);
     bytes.extend_from_slice(&MULTIPLE_OPERATION.to_be_bytes());
@@ -286,7 +318,7 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
     let mut reader = Reader { bytes: data, position: 0 };
     let result = (|| -> Result<Option<Operation>, DecodeError> {
         Ok(match operation_identifier {
-            operation::SPLICE_REQUEST if data.len() == 14 => Some(Operation::SpliceInsert(SpliceInsert {
+            operation::SPLICE_REQUEST if data.len() == 14 || data.len() == 15 => Some(Operation::SpliceInsert(SpliceInsert {
                 splice_type: reader.byte()?,
                 event_identifier: reader.double_word()?,
                 unique_program_identifier: reader.word()?,
@@ -331,9 +363,9 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
     }
 }
 
-/// Reads the user data words of an SCTE 104 packet. Gives the message, and the message_size it said (the receiver checks it against the bytes).
+/// Reads the bytes of a message. Gives the message, and the message_size it said (the receiver checks it against the bytes).
 ///
-/// Why: the receiver reads each packet of DID 0x41 / SDID 0x07 with it.
+/// Why: read_user_data_words() reads each packet with it.
 pub fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError> {
     if bytes.len() < FIXED_BYTES {
         return Err(DecodeError::TooShort(bytes.len()));
@@ -374,6 +406,7 @@ pub fn segmentation_name(type_identifier: u8) -> &'static str {
     match type_identifier {
         0x00 => "NOT INDICATED",
         0x01 => "CONTENT IDENTIFICATION",
+        0x02 => "CALL AD SERVER",
         0x10 => "PROGRAM START",
         0x11 => "PROGRAM END",
         0x12 => "PROGRAM EARLY TERMINATION",
@@ -410,6 +443,12 @@ pub fn segmentation_name(type_identifier: u8) -> &'static str {
         0x3F => "DISTRIBUTOR PROMO END",
         0x40 => "UNSCHEDULED EVENT START",
         0x41 => "UNSCHEDULED EVENT END",
+        0x42 => "ALTERNATE CONTENT OPPORTUNITY START",
+        0x43 => "ALTERNATE CONTENT OPPORTUNITY END",
+        0x44 => "PROVIDER AD BLOCK START",
+        0x45 => "PROVIDER AD BLOCK END",
+        0x46 => "DISTRIBUTOR AD BLOCK START",
+        0x47 => "DISTRIBUTOR AD BLOCK END",
         0x50 => "NETWORK START",
         0x51 => "NETWORK END",
         _ => "",
@@ -418,10 +457,10 @@ pub fn segmentation_name(type_identifier: u8) -> &'static str {
 
 /// Tells if a segmentation_type_id starts something (its end is the next code), ends it, or neither.
 ///
-/// Why: the receiver pairs each start with its end. 0x10, 0x20, 0x22, 0x24, 0x26, 0x30, 0x32, 0x34, 0x36, 0x38, 0x3A, 0x3C, 0x3E, 0x40
-/// and 0x50 start; the code after each (one more) ends it.
+/// Why: the receiver pairs each start with its end. 0x10, 0x20, 0x22, 0x24, 0x26, 0x30, 0x32, 0x34, 0x36, 0x38, 0x3A, 0x3C, 0x3E, 0x40,
+/// 0x42, 0x44, 0x46 and 0x50 start; the code after each (one more) ends it.
 pub fn segmentation_starts(type_identifier: u8) -> bool {
-    matches!(type_identifier, 0x10 | 0x20 | 0x22 | 0x24 | 0x26 | 0x30 | 0x32 | 0x34 | 0x36 | 0x38 | 0x3A | 0x3C | 0x3E | 0x40 | 0x50)
+    matches!(type_identifier, 0x10 | 0x20 | 0x22 | 0x24 | 0x26 | 0x30 | 0x32 | 0x34 | 0x36 | 0x38 | 0x3A | 0x3C | 0x3E | 0x40 | 0x42 | 0x44 | 0x46 | 0x50)
 }
 
 /// Gives the code that ends what `type_identifier` starts, or None when it starts nothing.
@@ -506,5 +545,32 @@ mod tests {
         assert_eq!(segmentation_end_of(0x31), None);
         assert_eq!(SpliceType::of(1).map(SpliceType::label), Some("CUE OUT"));
         assert_eq!(SpliceType::of(6), None);
+        for start in [0x42, 0x44, 0x46] {
+            assert_eq!(segmentation_end_of(start), Some(start + 1));
+            assert!(!segmentation_name(start).is_empty() && !segmentation_name(start + 1).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_user_data_words_begin_with_the_payload_descriptor() {
+        let message = Message::of(3, Operation::SpliceInsert(cue_out()));
+        let mut words = user_data_words(&message);
+        assert_eq!(&words[..3], &[0x08, 0xFF, 0xFF]);
+        assert_eq!(read_user_data_words(&words).unwrap(), (message.clone(), words.len() as u16 - 1));
+        words[0] = 0x09;
+        assert!(read_user_data_words(&words).is_ok(), "a duplicate is still the message");
+        words[0] = 0x0C;
+        assert_eq!(read_user_data_words(&words), Err(DecodeError::PayloadDescriptor(0x0C)));
+        assert_eq!(read_user_data_words(&encode(&message)), Err(DecodeError::NoPayloadDescriptor));
+    }
+
+    #[test]
+    fn a_splice_request_with_the_entry_flag_is_read() {
+        let mut bytes = encode(&Message::of(1, Operation::SpliceInsert(cue_out())));
+        bytes.push(0);
+        bytes[15] = 15;
+        let size = bytes.len() as u16;
+        bytes[2..4].copy_from_slice(&size.to_be_bytes());
+        assert_eq!(decode(&bytes).unwrap().0.operations[0], Operation::SpliceInsert(cue_out()));
     }
 }
