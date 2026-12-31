@@ -46,120 +46,225 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State",
+        "X-State",
+        "X-ParameterList",
+        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [
         {
+          "path": "inputs/anc/adg-N-read-N/source",
+          "group": "input",
+          "kind": "text"
+        },
+        {
+          "path": "inputs/anc/adg-N-read-N/state",
+          "group": "input",
+          "kind": "enum",
+          "options": [
+            "null",
+            "connected",
+            "silent",
+            "active"
+          ]
+        },
+        {
+          "path": "inputs/anc/adg-N-read-N/level_db",
+          "group": "input",
+          "kind": "number",
+          "min": -120.0,
+          "max": 24.0,
+          "step": 1.0,
+          "unit": "dB"
+        },
+        {
+          "path": "inputs/anc/anc-pnlN-read-N/source",
+          "group": "input",
+          "kind": "text"
+        },
+        {
+          "path": "inputs/anc/anc-pnlN-read-N/state",
+          "group": "input",
+          "kind": "enum",
+          "options": [
+            "null",
+            "connected",
+            "silent",
+            "active"
+          ]
+        },
+        {
+          "path": "inputs/anc/anc-pnlN-read-N/level_db",
+          "group": "input",
+          "kind": "number",
+          "min": -120.0,
+          "max": 24.0,
+          "step": 1.0,
+          "unit": "dB"
+        },
+        {
+          "path": "inputs/anc/anc-stnN-read-N/source",
+          "group": "input",
+          "kind": "text"
+        },
+        {
+          "path": "inputs/anc/anc-stnN-read-N/state",
+          "group": "input",
+          "kind": "enum",
+          "options": [
+            "null",
+            "connected",
+            "silent",
+            "active"
+          ]
+        },
+        {
+          "path": "inputs/anc/anc-stnN-read-N/level_db",
+          "group": "input",
+          "kind": "number",
+          "min": -120.0,
+          "max": 24.0,
+          "step": 1.0,
+          "unit": "dB"
+        },
+        {
           "path": "anc/chat/enable",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/chat/line",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/chat/mxl",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/chat/name",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/gen/art",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/gen/caption",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/gen/enable",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/gen/meta",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/gen/meters",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/gen/text",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl1/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl2/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl3/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl4/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl5/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl6/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl7/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/pnl8/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn1/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn2/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn3/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn4/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn5/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn6/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn7/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/panel/stn8/source",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "anc/rx/enable",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "anc/rx/src",
+          "group": "parameter",
           "kind": "text"
         }
       ],
@@ -618,20 +723,50 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State",
+        "X-State",
+        "X-ParameterList",
+        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [
         {
+          "path": "inputs/captions/accN-read-N/source",
+          "group": "input",
+          "kind": "text"
+        },
+        {
+          "path": "inputs/captions/accN-read-N/state",
+          "group": "input",
+          "kind": "enum",
+          "options": [
+            "null",
+            "connected",
+            "silent",
+            "active"
+          ]
+        },
+        {
+          "path": "inputs/captions/accN-read-N/level_db",
+          "group": "input",
+          "kind": "number",
+          "min": -120.0,
+          "max": 24.0,
+          "step": 1.0,
+          "unit": "dB"
+        },
+        {
           "path": "captions/enable",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "captions/send",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "captions/src",
+          "group": "parameter",
           "kind": "text"
         }
       ],
