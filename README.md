@@ -876,11 +876,29 @@ OK, WARN or FAIL, with the reasons on the line (hover it).
 | a break 5 s past its duration with no CUE IN and no auto return (said once) | FAIL |
 | normal CUE OUT with a pre-roll under 4000 ms; CUE OUT NOW with a pre-roll; no duration and no auto return | WARN |
 | CUE OUT while a break is open; CUE IN with no open break; CUE IN naming another event; the break ran 2 s off its duration | WARN |
+| a timestamp whose moment, with the pre-roll, is over; a VITC (Vertical Interval Timecode) timestamp that is no time of day | FAIL |
+| a split message with a part missing, over 4096 bytes, or not finished in 1 s | FAIL |
+| a tier over 12 bits; DTMF (dual-tone multi-frequency) keys that SCTE 35 cannot carry; inserted descriptors that are not as many as their count; sub-segment number past the count | FAIL |
+| a timestamp that cannot be placed (a day or more away, VITC with no timecode in the stream, GPI (General Purpose Interface)): counted from the arrival | WARN |
+| a descriptor or a tier with no splice or time signal before it; a time descriptor over 30 s from the time here; sub-segment fields on a type that has none | WARN |
 | event number used before; CANCEL of an event never seen; unknown operation; `time_signal` with no descriptor; unknown segmentation type; an end with no start | WARN |
+
+Each message may be whole in one packet or split over several (ST 2010 payload descriptor 0x0C, 0x0E, 0x0A). The judge remembers at most 1024 events and 1024 open segments, each for a day; the oldest goes first, and `forgotten` counts those that went early. No CLEAR is needed.
 
 The receiver also counts messages, repeats, OK, WARN, FAIL and RTP sequence gaps, shows the open break and its clock, and lists the other DID / SDID that came on the stream. The judge (`rust/src/scte.rs` `Judge`) holds no socket and no clock: its tests run on messages.
 
-API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}}`. An install profile that allows no transmitter refuses the generator's orders.
+API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier", "sub_segment_number", "sub_segments_expected"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}, "listener": {"enable", "interface", "port", "clear"}, "connection": {"address", "port", "automation_system_index", "splice_process_identifier_index", "connect"}}`. An install profile that allows no transmitter refuses the generator's orders and the connection.
+
+### SCTE 104 over TCP
+
+SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. They are in the API only; the faces do not show them yet. Neither setting is kept over a restart.
+
+| End | Does |
+|---|---|
+| `listener` (the injector's end, `rust/src/scte_listener.rs`) | Waits for an automation system, answers it, and judges its orders with the rules above; a refused order gets the SCTE 104 result (121 bad parameter, 122 too late, 125 unknown operation …). It makes no SCTE 35 and splices nothing. **Off** until `enable`; on 127.0.0.1 until `interface` names the address of one interface (0.0.0.0 is refused). At most 4 connections, 4096 bytes a message, 120 s without a whole message. |
+| `connection` (the automation system's end, `rust/src/scte_connection.rs`) | Sends each order of the generators to an injector or a splicer too, and logs its answers. It opens only with `"connect": true`, and never again by itself: not after a fault, not after a restart. An order given while it is not open is not kept for later. An `alive_request` goes each 10 s; 5 s without an answer closes it. |
+
+The text of the SCTE 104 standard could not be read. The layouts are as the captures and the dissector of [wireshark-scte](https://github.com/m1tk4/wireshark-scte) (MIT licence) have them; what is in no capture (`insert_descriptor`, `general_response`, split messages) is marked in the code. Not tried with a real injector, splicer or automation system.
 
 ## Closed captions
 
@@ -1008,6 +1026,8 @@ The packets were written from RFC 8331, ST 12-2 and CEA-708 only. The
 | `web/anc.css` | The face's styles |
 | `rust/wire/src/scte104.rs` | The SCTE 104 codec: encode and decode of the `multiple_operation_message` |
 | `rust/src/scte.rs` | The SCTE generators, the receiver and the judge (`/api/scte`) |
+| `rust/src/scte_listener.rs`, `scte_connection.rs`, `scte_link.rs` | SCTE 104 over TCP: the injector's end, the automation system's end, and what both need of a connection |
+| `rust/wire/src/scte104.rs`, `rust/wire/src/scte104/` | The SCTE 104 messages: orders, single operation messages, split messages, the messages of a connection, timestamps |
 | `web/scte.ts`, `web/scte.css` | The SCTE bucket: M5041S, M5041T, M5041P, M5041B, M5041R |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 

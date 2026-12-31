@@ -18,10 +18,12 @@
 //!   WARN or FAIL, with its reasons. The judge (`Judge`) holds no socket: its tests run on messages.
 //!
 //! API (Application Programming Interface):
-//! - GET  /api/scte: `{generator: {...}, receiver: {...}}`
+//! - GET  /api/scte: `{generator: {...}, receiver: {...}, listener: {...}, connection: {...}}`
 //! - POST /api/scte: `{generator: {enable, heartbeat, splice: {action, duration_seconds, lead_time_milliseconds, auto_return, event_identifier},
-//!   segment: {type_identifier, duration_seconds, lead_time_milliseconds, upid, cancel, event_identifier},
+//!   segment: {type_identifier, duration_seconds, lead_time_milliseconds, upid, cancel, event_identifier, sub_segment_number, sub_segments_expected},
 //!   sequencer: {enable, break_seconds, every_seconds, lead_time_milliseconds}}}` | `{receiver: {enable, group, port, clear}}`
+//!   | `{listener: {enable, interface, port, clear}}` (scte_listener.rs) | `{connection: {address, port, automation_system_index,
+//!   splice_process_identifier_index, connect}}` (scte_connection.rs)
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -31,8 +33,10 @@ use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket};
-use crate::{lock, receiver, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
-use wbs_anc_wire::scte104::{self, Message, Operation, Segmentation, SpliceInsert, SpliceType, Timestamp};
+use crate::{lock, receiver, scte_connection, scte_listener, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
+use wbs_anc_wire::scte104::parts::Reassembly;
+use wbs_anc_wire::scte104::single::result;
+use wbs_anc_wire::scte104::{self, Addition, DecodeError, Message, Operation, Segmentation, SpliceInsert, SpliceType, SubSegments, Timestamp, LARGEST_TIER};
 
 /// The Discovery owner name of the generator's announcement. Why: Discovery replaces the announcements of one owner as a set.
 const OWNER: &str = "scte";
@@ -42,9 +46,24 @@ const REPEAT_PAUSE: Duration = Duration::from_millis(20);
 /// The ANC line of the SCTE 104 packets (the chat room is on 12).
 const LINE: u16 = 13;
 /// How many log lines each side keeps.
-const KEEP: usize = 60;
+pub(crate) const KEEP: usize = 60;
 /// How long a repeat of a message counts as the same message, in seconds.
 const REPEAT_WINDOW: f64 = 2.0;
+/// The most events, and the most open segments, that the judge remembers. Our choice. Why: a receiver runs for months, and the sender chooses the
+/// numbers. The oldest is forgotten first.
+const MOST_REMEMBERED: usize = 1024;
+/// How long the judge remembers an event or an open segment, in seconds: one day. Our choice: a programme can be that long.
+const LONGEST_REMEMBERED: f64 = 86_400.0;
+/// How far a timestamp may be from the time here before the judge no longer counts from it, in seconds.
+const FARTHEST_TIMESTAMP: f64 = 86_400.0;
+/// How much later than its moment an order with a timestamp may come, in seconds. Why: two clocks never agree completely.
+const LATE_TOLERANCE: f64 = 0.5;
+/// How far the clock of a sender may be from the clock here before the judge tells it, in seconds.
+pub(crate) const FARTHEST_CLOCK: f64 = 30.0;
+/// How long the timecode of the stream stays good without a new one, in seconds.
+const TIMECODE_AGE: f64 = 2.0;
+/// The source of the messages that come as ancillary data. The connections of scte_listener.rs have the numbers from 1.
+pub(crate) const ANCILLARY_SOURCE: u64 = 0;
 /// How far past its duration a break may run before the judge says it is over, in seconds.
 const OVERDUE_SECONDS: f64 = 5.0;
 /// The shortest pre-roll of a normal splice that a splicer can act on, in milliseconds (SCTE 104 recommends 4000 to 8000).
@@ -80,14 +99,71 @@ impl Verdict {
 pub struct Finding {
     pub verdict: Verdict,
     pub reason: String,
+    /// What an injector would answer for it (SCTE 104 result; SUCCESS when it would accept the order all the same).
+    pub result: u16,
 }
 
 fn fail(reason: impl Into<String>) -> Finding {
-    Finding { verdict: Verdict::Fail, reason: reason.into() }
+    refuse(result::SUCCESS, reason)
 }
 
-fn warn(reason: impl Into<String>) -> Finding {
-    Finding { verdict: Verdict::Warn, reason: reason.into() }
+/// A fault that an injector refuses with this result.
+fn refuse(result: u16, reason: impl Into<String>) -> Finding {
+    Finding { verdict: Verdict::Fail, reason: reason.into(), result }
+}
+
+pub(crate) fn warn(reason: impl Into<String>) -> Finding {
+    Finding { verdict: Verdict::Warn, reason: reason.into(), result: result::SUCCESS }
+}
+
+/// What the judge remembers of earlier messages: a limited number of entries of a limited age.
+struct Memory<Key, Value> {
+    entries: BTreeMap<Key, (Value, f64)>,
+}
+
+impl<Key, Value> Default for Memory<Key, Value> {
+    fn default() -> Self {
+        Memory { entries: BTreeMap::new() }
+    }
+}
+
+impl<Key: Ord + Clone, Value> Memory<Key, Value> {
+    fn get(&self, key: &Key) -> Option<&Value> {
+        self.entries.get(key).map(|(value, _)| value)
+    }
+
+    fn remove(&mut self, key: &Key) -> bool {
+        self.entries.remove(key).is_some()
+    }
+
+    /// Adds an entry. When the memory is full, the oldest goes. Gives true then.
+    fn insert(&mut self, key: Key, value: Value, now: f64) -> bool {
+        let full = self.entries.len() >= MOST_REMEMBERED && !self.entries.contains_key(&key);
+        if full {
+            let oldest = self.entries.iter().min_by(|(_, (_, one)), (_, (_, other))| one.total_cmp(other)).map(|(key, _)| key.clone());
+            oldest.and_then(|key| self.entries.remove(&key));
+        }
+        self.entries.insert(key, (value, now));
+        full
+    }
+
+    /// Drops the entries that are over a day old.
+    fn forget_old(&mut self, now: f64) {
+        self.entries.retain(|_, (_, at)| now - *at <= LONGEST_REMEMBERED);
+    }
+}
+
+/// What the judge knows of the message that an operation is in.
+struct Situation {
+    now: f64,
+    /// The moment that the pre-roll counts from: the timestamp, or the arrival.
+    reference: f64,
+    /// The reference is a timestamp that the judge could place.
+    timed: bool,
+    timestamp: Timestamp,
+    has_segmentation: bool,
+    /// A splice, a splice_null or a time_signal came before this operation.
+    has_command: bool,
 }
 
 /// A break that the judge has seen begin and not end.
@@ -109,20 +185,42 @@ pub struct Event {
     pub summary: String,
     pub verdict: Verdict,
     pub reasons: Vec<String>,
+    /// What an injector would answer (SCTE 104 result).
+    pub result: u16,
+}
+
+impl Event {
+    /// Makes the log line of these findings: the worst verdict counts.
+    pub(crate) fn of(at: f64, message_number: Option<u8>, summary: String, findings: Vec<Finding>) -> Event {
+        let verdict = findings.iter().map(|finding| finding.verdict).max().unwrap_or(Verdict::Ok);
+        let result = findings.iter().map(|finding| finding.result).find(|result| *result != result::SUCCESS).unwrap_or(result::SUCCESS);
+        Event { at, message_number, summary, verdict, reasons: findings.into_iter().map(|finding| finding.reason).collect(), result }
+    }
+
+    pub(crate) fn json(&self) -> Value {
+        json!({"at": self.at, "message_number": self.message_number, "summary": self.summary, "verdict": self.verdict.word(), "reasons": self.reasons})
+    }
 }
 
 /// The judge of SCTE 104 messages: it remembers breaks, events and message numbers and says what each new message means.
 ///
-/// Why: the receiver and the tests use the same rules; the judge holds no socket and no clock (the caller gives the time).
+/// Why: the receiver and the tests use the same rules; the judge holds no socket and no clock. The caller gives the
+/// time, in seconds of UTC (Coordinated Universal Time) since 1970: a UTC timestamp in a message is compared with it.
 #[derive(Default)]
 pub struct Judge {
     open_break: Option<OpenBreak>,
     /// The segmentations that began and did not end: the end code → (event identifier, when).
-    open_segments: BTreeMap<(u8, u32), f64>,
+    open_segments: Memory<(u8, u32), ()>,
     /// Event identifiers of splice_inserts that were seen, with the type of the first.
-    seen_events: BTreeMap<u32, u8>,
-    /// The last message of each message number: its bytes and when (for the repeats).
-    last_by_number: BTreeMap<u8, (Vec<u8>, f64)>,
+    seen_events: Memory<u32, u8>,
+    /// The last message of each source and message number: its bytes and when (for the repeats). Only those inside the REPEAT_WINDOW are kept.
+    last_by_number: BTreeMap<(u64, u8), (Vec<u8>, f64)>,
+    /// The parts of a message that is split over several packets.
+    reassembly: Reassembly,
+    /// The last timecode of the stream (seconds of the day) and when it came.
+    timecode: Option<(f64, f64)>,
+    /// How many open segments and events were dropped because the memory was full.
+    pub forgotten: u64,
     pub messages: u64,
     pub repeats: u64,
     pub ok: u64,
@@ -141,6 +239,12 @@ impl Judge {
         *self = Judge::default();
     }
 
+    /// Takes the timecode that came beside the messages. Why: a VITC (Vertical Interval Timecode) timestamp is a time of this timecode.
+    pub fn hear_timecode(&mut self, timecode: &st2110_40::Timecode, now: f64) {
+        let second_of_day = f64::from(timecode.hours) * 3600.0 + f64::from(timecode.minutes) * 60.0 + f64::from(timecode.seconds);
+        self.timecode = Some((second_of_day, now));
+    }
+
     fn count(&mut self, verdict: Verdict) {
         match verdict {
             Verdict::Ok => self.ok += 1,
@@ -149,84 +253,167 @@ impl Judge {
         }
     }
 
-    /// Judges the user data words of one SCTE 104 packet. Gives None for a repeat of a message that was just judged.
+    /// Judges the user data words of one SCTE 104 packet. Gives None for a repeat of a message that was just judged, and for a part of a
+    /// split message that is not yet whole.
     ///
-    /// `anc_clean`: the packet's parity and checksum were right. `now`: seconds (any steady clock).
+    /// `anc_clean`: the packet's parity and checksum were right.
     pub fn hear(&mut self, udw: &[u8], anc_clean: bool, now: f64) -> Option<Event> {
-        let mut findings: Vec<Finding> = Vec::new();
-        if !anc_clean {
-            findings.push(fail("ST 291 parity or checksum is wrong: the packet was damaged on the way"));
+        let damaged = || fail("ST 291 parity or checksum is wrong: the packet was damaged on the way");
+        match self.reassembly.take(udw, anc_clean, now) {
+            Ok(None) => None,
+            Ok(Some(whole)) => {
+                let mut findings = Vec::new();
+                if !whole.clean {
+                    findings.push(damaged());
+                }
+                if whole.another_was_cut_off {
+                    findings.push(warn("a split message before this one never got its last part"));
+                }
+                self.hear_message(&whole.bytes, ANCILLARY_SOURCE, findings, now)
+            }
+            Err(error) => {
+                let findings = if anc_clean { Vec::new() } else { vec![damaged()] };
+                Some(self.unreadable(refuse(result::INVALID_MESSAGE_SYNTAX, format!("not a readable message: {error}")), findings, now))
+            }
         }
-        let decoded = scte104::read_user_data_words(udw);
-        let (message, size) = match decoded {
+    }
+
+    /// Judges one whole multiple_operation_message. Gives None for a repeat of a message of this source that was just judged.
+    ///
+    /// `findings`: what the caller already found.
+    pub(crate) fn hear_message(&mut self, bytes: &[u8], source: u64, mut findings: Vec<Finding>, now: f64) -> Option<Event> {
+        let (message, size) = match scte104::decode(bytes) {
             Ok(pair) => pair,
             Err(error) => {
-                self.messages += 1;
-                findings.push(fail(format!("not a readable message: {error}")));
-                self.count(Verdict::Fail);
-                return Some(Event { at: now, message_number: None, summary: "UNREADABLE MESSAGE".into(), verdict: Verdict::Fail, reasons: findings.into_iter().map(|finding| finding.reason).collect() });
+                let result = if matches!(error, DecodeError::TimeType(_)) { result::TIME_TYPE_UNSUPPORTED } else { result::INVALID_MESSAGE_SYNTAX };
+                return Some(self.unreadable(refuse(result, format!("not a readable message: {error}")), findings, now));
             }
         };
         // A repeat: the same number and the same bytes inside the window.
-        if let Some((bytes, at)) = self.last_by_number.get(&message.message_number) {
-            if now - at <= REPEAT_WINDOW {
-                if bytes == udw {
-                    self.repeats += 1;
-                    return None;
-                }
-                findings.push(fail(format!("message number {} is used again with other content inside {REPEAT_WINDOW} s: a receiver would drop it as a repeat", message.message_number)));
+        self.last_by_number.retain(|_, (_, at)| now - *at <= REPEAT_WINDOW);
+        let number = (source, message.message_number);
+        if let Some((earlier, _)) = self.last_by_number.get(&number) {
+            if earlier == bytes {
+                self.repeats += 1;
+                return None;
             }
+            findings.push(fail(format!("message number {} is used again with other content inside {REPEAT_WINDOW} s: a receiver would drop it as a repeat", message.message_number)));
         }
-        self.last_by_number.insert(message.message_number, (udw.to_vec(), now));
+        self.last_by_number.insert(number, (bytes.to_vec(), now));
         self.messages += 1;
-        let message_bytes = udw.len() - 1; // the first word is the payload descriptor
-        if size as usize != message_bytes {
-            findings.push(fail(format!("message_size says {size} bytes, the packet has {message_bytes}")));
+        if usize::from(size) != bytes.len() {
+            findings.push(refuse(result::INVALID_MESSAGE_SIZE, format!("message_size says {size} bytes, the packet has {}", bytes.len())));
         }
         if message.protocol_version != 0 {
-            findings.push(fail(format!("protocol_version is {}: SCTE 104 defines 0", message.protocol_version)));
+            findings.push(refuse(result::INVALID_VERSION, format!("protocol_version is {}: SCTE 104 defines 0", message.protocol_version)));
         }
         if message.operations.is_empty() {
             findings.push(warn("the message has no operations: it asks for nothing"));
         }
-        let mut summaries: Vec<String> = Vec::new();
-        let has_segmentation = message.operations.iter().any(|operation| matches!(operation, Operation::Segmentation(_)));
-        for operation in &message.operations {
-            summaries.push(self.judge_operation(operation, &message, has_segmentation, now, &mut findings));
-        }
-        let verdict = findings.iter().map(|finding| finding.verdict).max().unwrap_or(Verdict::Ok);
-        self.count(verdict);
-        Some(Event { at: now, message_number: Some(message.message_number), summary: summaries.join(" + "), verdict, reasons: findings.into_iter().map(|finding| finding.reason).collect() })
+        let summaries = self.judge_operations(&message, now, &mut findings);
+        let event = Event::of(now, Some(message.message_number), summaries.join(" + "), findings);
+        self.count(event.verdict);
+        Some(event)
     }
 
-    fn judge_operation(&mut self, operation: &Operation, message: &Message, has_segmentation: bool, now: f64, findings: &mut Vec<Finding>) -> String {
+    /// Makes the log line of a message that cannot be read, and counts it.
+    pub(crate) fn unreadable(&mut self, finding: Finding, mut findings: Vec<Finding>, now: f64) -> Event {
+        self.messages += 1;
+        self.count(Verdict::Fail);
+        findings.push(finding);
+        Event::of(now, None, "UNREADABLE MESSAGE".into(), findings)
+    }
+
+    fn judge_operations(&mut self, message: &Message, now: f64, findings: &mut Vec<Finding>) -> Vec<String> {
+        let placed = self.place_timestamp(message.timestamp, now, findings);
+        let mut situation = Situation {
+            now,
+            reference: placed.unwrap_or(now),
+            timed: placed.is_some(),
+            timestamp: message.timestamp,
+            has_segmentation: message.operations.iter().any(|operation| matches!(operation, Operation::Segmentation(_))),
+            has_command: false,
+        };
+        let mut summaries = Vec::new();
+        for operation in &message.operations {
+            summaries.push(self.judge_operation(operation, &situation, findings));
+            situation.has_command |= matches!(operation, Operation::SpliceInsert(_) | Operation::SpliceNull | Operation::TimeSignal { .. });
+        }
+        summaries
+    }
+
+    /// Gives the moment that a timestamp names, or None when there is none or it cannot be placed.
+    fn place_timestamp(&self, timestamp: Timestamp, now: f64, findings: &mut Vec<Finding>) -> Option<f64> {
+        if let Some(fault) = timestamp.fault() {
+            findings.push(refuse(result::INVALID_MESSAGE_SYNTAX, fault));
+            return None;
+        }
+        let moment = match timestamp {
+            Timestamp::None => return None,
+            Timestamp::Utc { .. } => timestamp.coordinated_seconds(now)?,
+            Timestamp::Vitc { .. } => {
+                let Some((second_of_day, _)) = self.timecode.filter(|(_, at)| now - at <= TIMECODE_AGE) else {
+                    findings.push(warn("a VITC timestamp, and no timecode comes beside it to compare it with: the judge counts from the arrival"));
+                    return None;
+                };
+                now + timestamp.seconds_after_timecode(second_of_day)?
+            }
+            Timestamp::Gpi { number, .. } => {
+                findings.push(warn(format!("the order waits for contact {number} of the splicer, which this receiver cannot see: the judge counts from the arrival")));
+                return None;
+            }
+        };
+        if (moment - now).abs() > FARTHEST_TIMESTAMP {
+            findings.push(warn(format!("the timestamp is {:.1} days from the time here: the judge counts from the arrival", (moment - now) / 86_400.0)));
+            return None;
+        }
+        Some(moment)
+    }
+
+    /// Tells a splice with a timestamp whose moment is already over.
+    fn check_not_late(situation: &Situation, lead_time_milliseconds: u16, findings: &mut Vec<Finding>) {
+        let late = situation.now - situation.reference - f64::from(lead_time_milliseconds) / 1000.0;
+        if situation.timed && late > LATE_TOLERANCE {
+            findings.push(refuse(result::TOO_LATE, format!("the order came {late:.1} s after the moment of its timestamp and pre-roll")));
+        }
+    }
+
+    fn judge_operation(&mut self, operation: &Operation, situation: &Situation, findings: &mut Vec<Finding>) -> String {
         match operation {
             Operation::SpliceNull => "SPLICE NULL (HEARTBEAT)".into(),
             Operation::TimeSignal { lead_time_milliseconds } => {
-                if !has_segmentation {
+                if !situation.has_segmentation {
                     findings.push(warn("a time_signal with no segmentation descriptor beside it marks no event (SCTE 35)"));
                 }
                 if *lead_time_milliseconds < SHORTEST_LEAD_TIME && *lead_time_milliseconds != 0 {
                     findings.push(warn(format!("pre-roll {lead_time_milliseconds} ms is under {SHORTEST_LEAD_TIME} ms: a splicer may be too late")));
                 }
+                Self::check_not_late(situation, *lead_time_milliseconds, findings);
                 format!("TIME SIGNAL, PRE-ROLL {lead_time_milliseconds} MS")
             }
             Operation::Unknown { operation_identifier, data } => {
-                findings.push(warn(format!("operation {operation_identifier:#06X} ({} data bytes) is not one that this receiver knows, or its length is wrong", data.len())));
+                let result = if scte104::operation::is_known(*operation_identifier) { result::INVALID_MESSAGE_SYNTAX } else { result::UNKNOWN_OPERATION };
+                let finding = warn(format!("operation {operation_identifier:#06X} ({} data bytes) is not one that this receiver knows, or its length is wrong", data.len()));
+                findings.push(Finding { result, ..finding });
                 format!("OPERATION {operation_identifier:#06X}")
             }
-            Operation::SpliceInsert(splice) => self.judge_splice(splice, message, now, findings),
-            Operation::Segmentation(segmentation) => self.judge_segmentation(segmentation, now, findings),
+            Operation::SpliceInsert(splice) => self.judge_splice(splice, situation, findings),
+            Operation::Segmentation(segmentation) => self.judge_segmentation(segmentation, situation.now, findings),
+            Operation::Addition(addition) => judge_addition(addition, situation, findings),
         }
     }
 
-    fn judge_splice(&mut self, splice: &SpliceInsert, message: &Message, now: f64, findings: &mut Vec<Finding>) -> String {
+    fn judge_splice(&mut self, splice: &SpliceInsert, situation: &Situation, findings: &mut Vec<Finding>) -> String {
+        let (now, reference) = (situation.now, situation.reference);
         let Some(kind) = SpliceType::of(splice.splice_type) else {
-            findings.push(fail(format!("splice_insert_type {} does not exist (1 to 5)", splice.splice_type)));
+            findings.push(refuse(result::BAD_SPLICE_PARAMETER, format!("splice_insert_type {} does not exist (1 to 5)", splice.splice_type)));
             return format!("SPLICE TYPE {}", splice.splice_type);
         };
         let duration_seconds = splice.break_duration_tenths as f64 / 10.0;
         let mut text = format!("{} #{}", kind.label(), splice.event_identifier);
+        if matches!(kind, SpliceType::StartNormal | SpliceType::EndNormal) {
+            Self::check_not_late(situation, splice.lead_time_milliseconds, findings);
+        }
         if kind.starts() {
             // a break with auto_return that has run its length is over: the splicer is back in the programme
             self.end_auto_return(now, 0.0);
@@ -238,7 +425,7 @@ impl Judge {
                 findings.push(warn("a CUE OUT NOW takes effect at once: its pre-roll should be 0"));
             }
             if splice.break_duration_tenths == 0 && splice.auto_return {
-                findings.push(fail("auto_return is on but the break duration is 0: the splicer would return at once"));
+                findings.push(refuse(result::BAD_SPLICE_PARAMETER, "auto_return is on but the break duration is 0: the splicer would return at once"));
             }
             if splice.break_duration_tenths == 0 && !splice.auto_return {
                 findings.push(warn("no duration and no auto_return: the break ends only when a CUE IN arrives"));
@@ -249,10 +436,10 @@ impl Judge {
             if let Some(open) = &self.open_break {
                 findings.push(warn(format!("a cue out while break {} is still open", open.event_identifier)));
             }
-            self.seen_events.insert(splice.event_identifier, splice.splice_type);
+            self.forgotten += u64::from(self.seen_events.insert(splice.event_identifier, splice.splice_type, now));
             self.open_break = Some(OpenBreak {
                 event_identifier: splice.event_identifier,
-                started_at: now + if kind == SpliceType::StartNormal { splice.lead_time_milliseconds as f64 / 1000.0 } else { 0.0 },
+                started_at: if kind == SpliceType::StartNormal { reference + splice.lead_time_milliseconds as f64 / 1000.0 } else { now },
                 expected_seconds: (splice.break_duration_tenths > 0).then_some(duration_seconds),
                 auto_return: splice.auto_return,
                 told_overdue: false,
@@ -266,7 +453,8 @@ impl Judge {
                     }
                     if let Some(expected) = open.expected_seconds {
                         // a normal cue in arrives its pre-roll before the splice happens
-                        let ran = now + if kind == SpliceType::EndNormal { splice.lead_time_milliseconds as f64 / 1000.0 } else { 0.0 } - open.started_at;
+                        let ended_at = if kind == SpliceType::EndNormal { reference + splice.lead_time_milliseconds as f64 / 1000.0 } else { now };
+                        let ran = ended_at - open.started_at;
                         if (ran - expected).abs() > 2.0 && !open.auto_return {
                             findings.push(warn(format!("the break ran {ran:.1} s, its cue out said {expected:.1} s")));
                         }
@@ -276,11 +464,11 @@ impl Judge {
         } else {
             match &self.open_break {
                 Some(open) if open.event_identifier == splice.event_identifier => self.open_break = None,
-                _ if self.seen_events.contains_key(&splice.event_identifier) => {}
+                _ if self.seen_events.get(&splice.event_identifier).is_some() => {}
                 _ => findings.push(warn(format!("a cancel of event {}, which was never seen", splice.event_identifier))),
             }
         }
-        if message.timestamp != Timestamp::None && kind == SpliceType::StartImmediate {
+        if situation.timestamp != Timestamp::None && kind == SpliceType::StartImmediate {
             findings.push(warn("a timestamp on an immediate splice means nothing: the splice happens on arrival"));
         }
         text
@@ -295,7 +483,7 @@ impl Judge {
         }
         if segmentation.cancel {
             text = format!("CANCEL {text}");
-            self.open_segments.retain(|(_, event), _| *event != segmentation.event_identifier);
+            self.open_segments.entries.retain(|(_, event), _| *event != segmentation.event_identifier);
             return text;
         }
         if name.is_empty() {
@@ -307,11 +495,14 @@ impl Judge {
         if segmentation.segments_expected != 0 && segmentation.segment_number > segmentation.segments_expected {
             findings.push(fail(format!("segment {} of {}: the number is past the count", segmentation.segment_number, segmentation.segments_expected)));
         }
+        if let Some(sub_segments) = segmentation.sub_segments {
+            judge_sub_segments(sub_segments, segmentation.type_identifier, findings);
+        }
         if let Some(end) = scte104::segmentation_end_of(segmentation.type_identifier) {
-            self.open_segments.insert((end, segmentation.event_identifier), now);
+            self.forgotten += u64::from(self.open_segments.insert((end, segmentation.event_identifier), (), now));
         } else if segmentation.type_identifier != 0
             && scte104::segmentation_starts(segmentation.type_identifier.wrapping_sub(1))
-            && self.open_segments.remove(&(segmentation.type_identifier, segmentation.event_identifier)).is_none()
+            && !self.open_segments.remove(&(segmentation.type_identifier, segmentation.event_identifier))
         {
             findings.push(warn(format!("an end (event {}) with no start before it", segmentation.event_identifier)));
         }
@@ -330,6 +521,12 @@ impl Judge {
     ///
     /// Why: the receiver calls it each second; silence is also a finding.
     pub fn tick(&mut self, now: f64) -> Option<Event> {
+        self.seen_events.forget_old(now);
+        self.open_segments.forget_old(now);
+        self.last_by_number.retain(|_, (_, at)| now - *at <= REPEAT_WINDOW);
+        if let Some(unfinished) = self.reassembly.expire(now) {
+            return Some(self.unreadable(fail(unfinished.to_string()), Vec::new(), now));
+        }
         // a cue in that arrives a little after the end still finds its break
         self.end_auto_return(now, OVERDUE_SECONDS);
         let open = self.open_break.as_mut()?;
@@ -338,9 +535,64 @@ impl Judge {
             open.told_overdue = true;
             let reason = format!("break {} is {:.0} s past its {expected:.1} s and no cue in came", open.event_identifier, now - open.started_at - expected);
             self.faults += 1;
-            return Some(Event { at: now, message_number: None, summary: format!("BREAK {} OVERDUE", open.event_identifier), verdict: Verdict::Fail, reasons: vec![reason] });
+            return Some(Event::of(now, None, format!("BREAK {} OVERDUE", open.event_identifier), vec![fail(reason)]));
         }
         None
+    }
+}
+
+/// Judges the sub-segment fields of a segmentation descriptor. Which types have them is as in the text of SCTE 35 2023 that crate wbs-scte35 of the Tap follows.
+fn judge_sub_segments(sub_segments: SubSegments, type_identifier: u8, findings: &mut Vec<Finding>) {
+    if sub_segments.expected != 0 && sub_segments.number > sub_segments.expected {
+        findings.push(fail(format!("sub-segment {} of {}: the number is past the count", sub_segments.number, sub_segments.expected)));
+    }
+    if !matches!(type_identifier, 0x30 | 0x32 | 0x34 | 0x36 | 0x38 | 0x3A | 0x3C | 0x3E | 0x44 | 0x46) {
+        findings.push(warn(format!("sub-segment fields on segmentation type {type_identifier:#04X}: SCTE 35 gives them no meaning there")));
+    }
+}
+
+/// Judges an operation that adds something to the splice or the time signal before it. Gives its words for the log.
+fn judge_addition(addition: &Addition, situation: &Situation, findings: &mut Vec<Finding>) -> String {
+    if !situation.has_command && !matches!(addition, Addition::Proprietary(_)) {
+        findings.push(warn("a descriptor or a tier with no splice or time signal before it belongs to nothing"));
+    }
+    let wrong = |reason: String| refuse(result::INVALID_MESSAGE_SYNTAX, reason);
+    match addition {
+        Addition::Descriptor(insert) => {
+            if insert.descriptors().is_none() {
+                findings.push(wrong(format!("insert_descriptor says {} descriptors, and its {} bytes do not hold that many whole ones", insert.count, insert.images.len())));
+            }
+            format!("{} DESCRIPTORS", insert.count)
+        }
+        Addition::Tones(tones) => {
+            if !tones.are_valid() {
+                findings.push(wrong(format!("{} DTMF (dual-tone multi-frequency) keys: one to seven of 0 to 9, * and # fit in SCTE 35", tones.keys.len())));
+            }
+            format!("TONES {}", tones.keys.escape_ascii())
+        }
+        Addition::Availables(identifiers) => {
+            if identifiers.is_empty() {
+                findings.push(warn("an avail descriptor request with no provider_avail_id asks for nothing"));
+            }
+            format!("{} AVAIL DESCRIPTORS", identifiers.len())
+        }
+        Addition::Proprietary(proprietary) => format!("PROPRIETARY COMMAND {:#04X} OF {:#010X}", proprietary.command, proprietary.identifier),
+        Addition::Tier(tier) => {
+            if *tier > LARGEST_TIER {
+                findings.push(wrong(format!("tier {tier:#06X}: the field has 12 bits")));
+            }
+            format!("TIER {tier}")
+        }
+        Addition::Time(time) => {
+            if time.nanoseconds >= 1_000_000_000 {
+                findings.push(wrong(format!("TAI_ns is {}: a second has 1000000000 nanoseconds", time.nanoseconds)));
+            }
+            let difference = time.coordinated_seconds() - situation.now;
+            if difference.abs() > FARTHEST_CLOCK {
+                findings.push(warn(format!("the time descriptor is {difference:.1} s from the time here: the sender's clock or its UTC offset is wrong")));
+            }
+            "TIME DESCRIPTOR".into()
+        }
     }
 }
 
@@ -375,6 +627,8 @@ pub(crate) struct Generator {
     next_event_identifier: u32,
     last_event_identifier: u32,
     pending: VecDeque<Pending>,
+    /// The orders of this turn, for the connection to an injector (scte_connection.rs). The loop takes them.
+    orders: Vec<(Vec<Operation>, String)>,
     sent: u64,
     error: String,
     log: VecDeque<String>,
@@ -393,6 +647,7 @@ pub(crate) fn generator_state() -> &'static Mutex<Generator> {
             next_event_identifier: (wbs_common::now_seconds() as u64 % 1_000_000) as u32 * 10,
             last_event_identifier: 0,
             pending: VecDeque::new(),
+            orders: Vec::new(),
             sent: 0,
             error: String::new(),
             log: VecDeque::new(),
@@ -402,14 +657,33 @@ pub(crate) fn generator_state() -> &'static Mutex<Generator> {
     })
 }
 
+/// Puts the time of day before a line of a log.
+pub(crate) fn clock_line(text: &str) -> String {
+    format!("{} {text}", crate::tc_of(((wbs_common::now_seconds() % 86_400.0) * FPS as f64) as u64, st2110_40::Rate { numerator: 100, denominator: 1 }))
+}
+
+/// Reads the sub-segment fields of POST segment: both or none.
+fn sub_segments_of(body: &Map<String, Value>) -> Result<Option<SubSegments>, String> {
+    let (number, expected) = (body.get("sub_segment_number"), body.get("sub_segments_expected"));
+    if number.is_none() && expected.is_none() {
+        return Ok(None);
+    }
+    let small = |value: Option<&Value>| value.and_then(Value::as_u64).and_then(|number| u8::try_from(number).ok());
+    let (Some(number), Some(expected)) = (small(number), small(expected)) else {
+        return Err("segment.sub_segment_number and segment.sub_segments_expected: both, each a number 0 to 255".into());
+    };
+    Ok(Some(SubSegments { number, expected }))
+}
+
 impl Generator {
     fn note(&mut self, text: String) {
-        self.log.push_front(format!("{} {text}", crate::tc_of(((wbs_common::now_seconds() % 86_400.0) * FPS as f64) as u64, st2110_40::Rate { numerator: 100, denominator: 1 })));
+        self.log.push_front(clock_line(&text));
         self.log.truncate(KEEP);
     }
 
-    /// Queues one message: it goes out REPEATS times. Why: every order of the generators goes through here.
+    /// Queues one message: it goes out REPEATS times, and one time on the connection to an injector if one is open. Why: every order of the generators goes through here.
     fn send(&mut self, operations: Vec<Operation>, summary: String) {
+        self.orders.push((operations.clone(), summary.clone()));
         self.message_number = self.message_number.wrapping_add(1);
         let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) };
         let udw = scte104::user_data_words(&message);
@@ -482,6 +756,7 @@ impl Generator {
             no_regional_blackout: true,
             archive_allowed: true,
             device_restrictions: 3,
+            sub_segments: sub_segments_of(body)?,
         };
         let name = scte104::segmentation_name(type_identifier);
         let summary = format!("SENT {}{} #{event_identifier}", if cancel { "CANCEL " } else { "" }, if name.is_empty() { format!("SEGMENTATION {type_identifier:#04X}") } else { name.to_string() });
@@ -552,6 +827,7 @@ pub(crate) fn generator_post(body: &Map<String, Value>) -> Result<(), String> {
         generator.enable = enable;
         if !enable {
             generator.pending.clear();
+            generator.orders.clear();
             generator.sequencer.enable = false;
             generator.sequencer.next_cue_out = None;
             generator.sequencer.cue_in_at = None;
@@ -653,11 +929,10 @@ pub(crate) fn receiver_json() -> Value {
         "ok": receiver.judge.ok,
         "warnings": receiver.judge.warnings,
         "faults": receiver.judge.faults,
+        "forgotten": receiver.judge.forgotten,
         "break": break_state,
         "error": receiver.error,
-        "events": receiver.events.iter().map(|event| json!({
-            "at": event.at, "message_number": event.message_number, "summary": event.summary, "verdict": event.verdict.word(), "reasons": event.reasons,
-        })).collect::<Vec<_>>(),
+        "events": receiver.events.iter().map(Event::json).collect::<Vec<_>>(),
     })
 }
 
@@ -717,6 +992,9 @@ impl Receiver {
                     self.keep(event);
                 }
             } else {
+                if let Some(timecode) = st2110_40::atc_read(&packet.udw).filter(|_| (packet.did, packet.sdid) == (st2110_40::ATC_DID, st2110_40::ATC_SDID)) {
+                    self.judge.hear_timecode(&timecode, now);
+                }
                 *self.other_anc.entry((packet.did, packet.sdid)).or_insert(0) += 1;
             }
         }
@@ -794,7 +1072,7 @@ pub(crate) fn scte_loop() {
             }
         }
         // the generator
-        let (on, due): (bool, Vec<Vec<u8>>) = {
+        let (on, due, orders): (bool, Vec<Vec<u8>>, Vec<_>) = {
             let mut generator = lock(generator_state());
             if generator.enable {
                 generator.tick(now);
@@ -810,8 +1088,11 @@ pub(crate) fn scte_loop() {
                 }
                 generator.pending.retain(|pending| pending.sends_left > 0);
             }
-            (generator.enable, due)
+            (generator.enable, due, std::mem::take(&mut generator.orders))
         };
+        for (operations, summary) in &orders {
+            scte_connection::offer(operations, summary);
+        }
         if !on || wbs_common::profile::refuse_transmit().is_some() {
             out = None;
         } else if !due.is_empty() || last_stream.elapsed() >= Duration::from_millis(40) {
@@ -870,12 +1151,15 @@ pub(crate) fn devices() -> Vec<wbs_plugin::Device> {
 
 /// Gives the reply of GET /api/scte. Why: the faces poll it, and each POST answers with it.
 pub fn status() -> Value {
-    json!({"generator": generator_json(), "receiver": receiver_json()})
+    json!({"generator": generator_json(), "receiver": receiver_json(), "listener": scte_listener::listener_json(), "connection": scte_connection::connection_json()})
 }
 
-/// Tells if this POST /api/scte body sends something (an order, the sequencer, the heartbeat, or the generator on).
+/// Tells if this POST /api/scte body sends something (an order, the sequencer, the heartbeat, the generator on, or a connection to an injector).
 /// Why: the plugin refuses it while the install profile allows no transmitter.
 pub fn would_start(body: &Map<String, Value>) -> bool {
+    if body.get("connection").and_then(|connection| connection.get("connect")).and_then(Value::as_bool) == Some(true) {
+        return true;
+    }
     let Some(generator) = body.get("generator").and_then(Value::as_object) else { return false };
     generator.get("enable").and_then(Value::as_bool) == Some(true)
         || generator.get("heartbeat").and_then(Value::as_bool) == Some(true)
@@ -886,12 +1170,18 @@ pub fn would_start(body: &Map<String, Value>) -> bool {
 
 /// Applies POST /api/scte and gives the new status.
 pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
+    if let Some(connection) = body.get("connection").and_then(Value::as_object) {
+        scte_connection::connection_post(connection)?;
+    }
     if let Some(generator) = body.get("generator").and_then(Value::as_object) {
         generator_post(generator)?;
         announce();
     }
     if let Some(receiver) = body.get("receiver").and_then(Value::as_object) {
         receiver_post(receiver)?;
+    }
+    if let Some(listener) = body.get("listener").and_then(Value::as_object) {
+        scte_listener::listener_post(listener)?;
     }
     Ok(status())
 }
@@ -979,6 +1269,145 @@ mod tests {
     }
 
     #[test]
+    fn a_split_message_is_judged_once_and_its_faults_are_told() {
+        use wbs_anc_wire::scte104::ProprietaryCommand;
+        let long = Operation::Addition(Addition::Proprietary(ProprietaryCommand { identifier: 0x5742_5350, command: 1, data: vec![7; 600] }));
+        let mut message = cue(SpliceType::StartNormal, 1, 4000, 300, true);
+        message.operations.push(long);
+        let parts = scte104::parts::split(&scte104::encode(&message)).unwrap();
+        let mut judge = Judge::default();
+        let mut events: Vec<Event> = Vec::new();
+        for _ in 0..3 {
+            events.extend(parts.iter().filter_map(|part| judge.hear(part, true, 1.0)));
+        }
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!((events[0].verdict, events[0].summary.as_str()), (Verdict::Ok, "CUE OUT #1, 30.0 S, AUTO RETURN + PROPRIETARY COMMAND 0x01 OF 0x57425350"));
+        assert_eq!((judge.messages, judge.repeats), (1, 2));
+        // one part lost, then one never finished
+        assert!(judge.hear(&parts[0], true, 5.0).is_none());
+        assert!(judge.hear(&parts[2], true, 5.0).unwrap().reasons[0].contains("a part was lost"));
+        assert!(judge.hear(&parts[0], true, 6.0).is_none());
+        assert!(judge.tick(6.5).is_none());
+        assert!(judge.tick(8.0).unwrap().reasons[0].contains("last part did not come"));
+        // a damaged part makes the whole message a fault
+        message.message_number = 9;
+        let parts = scte104::parts::split(&scte104::encode(&message)).unwrap();
+        let last = parts.iter().enumerate().filter_map(|(place, part)| judge.hear(part, place != 1, 60.0)).next().unwrap();
+        assert_eq!(last.verdict, Verdict::Fail);
+    }
+
+    #[test]
+    fn a_duplicate_by_its_payload_descriptor_is_a_repeat() {
+        let mut judge = Judge::default();
+        let mut words = bytes(&cue(SpliceType::StartNormal, 1, 4000, 300, true));
+        judge.hear(&words, true, 1.0).unwrap();
+        words[0] |= 1;
+        assert!(judge.hear(&words, true, 1.02).is_none());
+        assert_eq!(judge.repeats, 1);
+    }
+
+    #[test]
+    fn the_memory_has_a_limit_without_a_clear() {
+        let mut judge = Judge::default();
+        let segment = |number: u8, event: u32| {
+            let body = serde_json::from_str::<Map<String, Value>>(&format!(r#"{{"type_identifier": 48, "event_identifier": {event}}}"#)).unwrap();
+            let mut generator = generator_state_for_test();
+            generator.message_number = number.wrapping_sub(1);
+            generator.segment(&body).unwrap();
+            generator.pending.pop_front().unwrap().udw
+        };
+        for event in 0..20_000u32 {
+            let now = f64::from(event) * 0.5;
+            judge.hear(&bytes(&Message { message_number: event as u8, ..cue(SpliceType::StartNormal, event, 4000, 10, true) }), true, now).unwrap();
+            judge.hear(&segment(event as u8 ^ 0x80, event), true, now + 0.1).unwrap();
+            assert!(judge.seen_events.entries.len() <= MOST_REMEMBERED && judge.open_segments.entries.len() <= MOST_REMEMBERED);
+            assert!(judge.last_by_number.len() <= 12);
+        }
+        assert_eq!(judge.forgotten, 2 * (20_000 - MOST_REMEMBERED as u64));
+        assert!(judge.seen_events.get(&19_999).is_some() && judge.seen_events.get(&(19_999 - MOST_REMEMBERED as u32)).is_none(), "the oldest goes first");
+        judge.tick(10_000.0 + LONGEST_REMEMBERED);
+        assert!(judge.seen_events.entries.is_empty() && judge.open_segments.entries.is_empty() && judge.last_by_number.is_empty(), "a day later");
+    }
+
+    #[test]
+    fn a_timestamp_moves_the_break_and_a_late_order_is_a_fault() {
+        let now = 1_800_000_000.0;
+        let at = |number: u8, timestamp| bytes(&Message { message_number: number, timestamp, ..cue(SpliceType::StartNormal, u32::from(number), 4000, 300, false) });
+        let mut judge = Judge::default();
+        let ahead = judge.hear(&at(1, Timestamp::Utc { seconds: now as u32 + 60, microseconds: 0 }), true, now).unwrap();
+        assert_eq!(ahead.verdict, Verdict::Ok, "{:?}", ahead.reasons);
+        assert_eq!(judge.break_state(now).unwrap().1, -64.0, "60 s and the pre-roll from now");
+        let mut judge = Judge::default();
+        let late = judge.hear(&at(2, Timestamp::Utc { seconds: now as u32 - 10, microseconds: 0 }), true, now).unwrap();
+        assert_eq!((late.verdict, late.result), (Verdict::Fail, result::TOO_LATE));
+        assert!(late.reasons[0].contains("6.0 s after"), "{:?}", late.reasons);
+        let old = judge.hear(&at(3, Timestamp::Utc { seconds: 1, microseconds: 0 }), true, now).unwrap();
+        assert!(old.reasons[0].contains("days from the time here"));
+        // the timecode of the stream places a VITC timestamp
+        let vitc = |minutes| Timestamp::Vitc { hours: 10, minutes, seconds: 0, frames: 0 };
+        let mut judge = Judge::default();
+        assert!(judge.hear(&at(4, vitc(1)), true, now).unwrap().reasons[0].contains("no timecode"));
+        let mut judge = Judge::default();
+        judge.hear_timecode(&crate::st2110_40::Timecode { hours: 10, minutes: 0, seconds: 0, frames: 0, drop_frame: false }, now);
+        assert_eq!(judge.hear(&at(5, vitc(1)), true, now).unwrap().verdict, Verdict::Ok);
+        assert_eq!(judge.break_state(now).unwrap().1, -64.0);
+        assert_eq!(judge.hear(&at(6, Timestamp::Vitc { hours: 9, minutes: 59, seconds: 50, frames: 0 }), true, now).unwrap().result, result::TOO_LATE);
+        assert_eq!(judge.hear(&at(7, Timestamp::Vitc { hours: 24, minutes: 0, seconds: 0, frames: 0 }), true, now).unwrap().result, result::INVALID_MESSAGE_SYNTAX);
+        assert!(judge.hear(&at(8, Timestamp::Gpi { number: 5, edge: 2 }), true, now).unwrap().reasons.iter().any(|reason| reason.contains("contact 5")));
+    }
+
+    #[test]
+    fn the_operations_beside_a_splice_are_judged() {
+        use wbs_anc_wire::scte104::{InsertDescriptor, TimeOfDay, Tones};
+        let now = 1_800_000_000.0;
+        let judged = |operations: Vec<Operation>| {
+            let mut judge = Judge::default();
+            let event = judge.hear(&bytes(&Message { operations, ..Message::of(1, Operation::SpliceNull) }), true, now).unwrap();
+            (event.verdict, event.summary, event.reasons.join(" "))
+        };
+        let beside = |addition: Addition| judged(vec![Operation::SpliceNull, Operation::Addition(addition)]);
+        let time = TimeOfDay { seconds: now as u64 + 37, nanoseconds: 0, coordinated_universal_time_offset: 37 };
+        for good in [
+            Addition::Tier(LARGEST_TIER),
+            Addition::Time(time),
+            Addition::Tones(Tones { lead_time_tenths: 15, keys: b"1234#".to_vec() }),
+            Addition::Availables(vec![1]),
+            Addition::Descriptor(InsertDescriptor { count: 1, images: vec![0xF0, 4, 1, 2, 3, 4] }),
+        ] {
+            assert_eq!(beside(good.clone()).0, Verdict::Ok, "{good:?}");
+        }
+        for (bad, verdict) in [
+            (Addition::Tier(0x1000), Verdict::Fail),
+            (Addition::Time(TimeOfDay { seconds: now as u64, ..time }), Verdict::Warn),
+            (Addition::Time(TimeOfDay { nanoseconds: 1_000_000_000, ..time }), Verdict::Fail),
+            (Addition::Tones(Tones { lead_time_tenths: 15, keys: b"12345678".to_vec() }), Verdict::Fail),
+            (Addition::Tones(Tones { lead_time_tenths: 15, keys: vec![0x1B] }), Verdict::Fail),
+            (Addition::Availables(Vec::new()), Verdict::Warn),
+            (Addition::Descriptor(InsertDescriptor { count: 2, images: vec![0xF0, 4, 1, 2, 3, 4] }), Verdict::Fail),
+        ] {
+            assert_eq!(beside(bad.clone()).0, verdict, "{bad:?}");
+        }
+        assert!(judged(vec![Operation::Addition(Addition::Tier(1))]).2.contains("belongs to nothing"));
+    }
+
+    #[test]
+    fn the_generator_sends_sub_segments() {
+        let mut generator = generator_state_for_test();
+        let body = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+        generator.segment(&body(r#"{"type_identifier": 52, "sub_segment_number": 1, "sub_segments_expected": 2}"#)).unwrap();
+        let (message, _) = scte104::read_user_data_words(&generator.pending[0].udw).unwrap();
+        let Operation::Segmentation(segmentation) = &message.operations[1] else { panic!("{message:?}") };
+        assert_eq!(segmentation.sub_segments, Some(SubSegments { number: 1, expected: 2 }));
+        for wrong in [r#"{"type_identifier": 52, "sub_segment_number": 1}"#, r#"{"type_identifier": 52, "sub_segment_number": 256, "sub_segments_expected": 2}"#] {
+            assert!(generator.segment(&body(wrong)).is_err());
+        }
+        let mut judge = Judge::default();
+        assert_eq!(judge.hear(&generator.pending[0].udw, true, 1.0).unwrap().verdict, Verdict::Ok);
+        generator.segment(&body(r#"{"type_identifier": 16, "sub_segment_number": 3, "sub_segments_expected": 2}"#)).unwrap();
+        assert_eq!(judge.hear(&generator.pending[1].udw, true, 2.0).unwrap().reasons.len(), 2);
+    }
+
+    #[test]
     fn a_upid_too_long_for_one_packet_is_refused() {
         let mut generator = generator_state_for_test();
         let body = |length: usize| serde_json::from_str::<Map<String, Value>>(&format!(r#"{{"type_identifier": 48, "upid": "{}"}}"#, "A".repeat(length))).unwrap();
@@ -994,7 +1423,7 @@ mod tests {
         assert_eq!(bare.verdict, Verdict::Warn);
         let descriptor = |type_identifier: u8, event: u32| Segmentation {
             event_identifier: event, cancel: false, duration_seconds: 30, upid_type: 0, upid: Vec::new(), type_identifier, segment_number: 1, segments_expected: 1, duration_extension_frames: 0,
-            delivery_not_restricted: true, web_delivery_allowed: true, no_regional_blackout: true, archive_allowed: true, device_restrictions: 3,
+            delivery_not_restricted: true, web_delivery_allowed: true, no_regional_blackout: true, archive_allowed: true, device_restrictions: 3, sub_segments: None,
         };
         let message = |number: u8, type_identifier: u8, event: u32| Message { message_number: number, operations: vec![Operation::TimeSignal { lead_time_milliseconds: 5000 }, Operation::Segmentation(descriptor(type_identifier, event))], ..Message::of(number, Operation::SpliceNull) };
         let start = judge.hear(&bytes(&message(2, 0x30, 70)), true, 5.0).unwrap();
@@ -1027,7 +1456,7 @@ mod tests {
     /// Gives a generator that is not the process-wide one. Why: a test must not share state with another.
     fn generator_state_for_test() -> Generator {
         Generator {
-            enable: true, heartbeat: false, automation_system_index: 0, message_number: 0, next_event_identifier: 100, last_event_identifier: 0, pending: VecDeque::new(), sent: 0,
+            enable: true, heartbeat: false, automation_system_index: 0, message_number: 0, next_event_identifier: 100, last_event_identifier: 0, pending: VecDeque::new(), orders: Vec::new(), sent: 0,
             error: String::new(), log: VecDeque::new(),
             sequencer: Sequencer { enable: false, break_seconds: 30, every_seconds: 120, lead_time_milliseconds: 4000, next_cue_out: None, cue_in_at: None },
             last_heartbeat: None,
