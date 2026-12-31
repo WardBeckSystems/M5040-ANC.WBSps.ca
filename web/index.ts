@@ -48,7 +48,7 @@ import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { dotName, dotRow, twoLines } from '../../src/views/xtm/lib/dot-name';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../src/views/xtm/lib/dot-select';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
-import { stepHtml, paintStep, stepScreenClick, type StepOpt } from '../../src/views/xtm/lib/dot-step';
+import { stepHtml, paintStep, stepScreenClick, type StepOption } from '../../src/views/xtm/lib/dot-step';
 import { patchRack } from '../../src/modules/rack-patch';
 import { racks } from '../../src/audio/engine/racks';
 import { captionsHtml, captionsClick, captionsApi, captionsTick, captionsRows } from './captions-face';
@@ -178,11 +178,11 @@ function addressRows(address: string): [string, string] {
 }
 
 /** The SEAT ring's states: ME, then SEAT 2 … 6 with each seat's name on the second row. Why: paintStep and the list read it. */
-function seatOptions(): StepOpt[] {
+function seatOptions(): StepOption[] {
   const chat = anc.reply.chat;
   return [
     ['0', 'ME', `Me, ${chat.name}: my address ${chat.addr}`, ['ME', chat.name.slice(0, 8)]],
-    ...chat.seats.map((seat, seatIndex): StepOpt => [String(seatIndex + 1), `SEAT ${seatIndex + 2}`, seat.addr ? `${seat.shown || 'TALKER'} · ${seat.addr}` : 'empty', [`SEAT ${seatIndex + 2}`, (seat.kind ? seat.shown || 'TALKER' : 'EMPTY').slice(0, 8)]]),
+    ...chat.seats.map((seat, seatIndex): StepOption => [String(seatIndex + 1), `SEAT ${seatIndex + 2}`, seat.addr ? `${seat.shown || 'TALKER'} · ${seat.addr}` : 'empty', [`SEAT ${seatIndex + 2}`, (seat.kind ? seat.shown || 'TALKER' : 'EMPTY').slice(0, 8)]]),
   ];
 }
 
@@ -292,7 +292,7 @@ export class AncView {
     if (label) {
       const seatIndex = +label.dataset.ancSeatName!;
       picked = seatIndex + 1;
-      openDotKeyboard({ title: `SEAT ${seatIndex + 2} NAME`, value: anc.reply.chat.seats[seatIndex]?.name ?? '', max: NAME_COLUMNS * 2, done: (name) => setSeat(seatIndex, { name }) });
+      openDotKeyboard({ title: `SEAT ${seatIndex + 2} NAME`, value: anc.reply.chat.seats[seatIndex]?.name ?? '', maximum: NAME_COLUMNS * 2, done: (name) => setSeat(seatIndex, { name }) });
       return;
     }
     const generatorKey = target.closest<HTMLElement>('[data-anc-gen]')?.dataset.ancGen as 'enable' | 'tc' | 'cc' | 'meta' | 'meters' | 'art' | undefined;
@@ -303,11 +303,11 @@ export class AncView {
     if (target.closest('[data-anc-chat="mxl"]')) { anc.set({ chat: { mxl: !anc.reply.chat.mxl } }); return; }
     const me = target.closest<HTMLElement>('[data-anc-me]')?.dataset.ancMe;
     if (me === 'line') {
-      openDotKeyboard({ title: 'SAY', value: '', max: LINE_MAXIMUM, done: (line) => say(line) });
+      openDotKeyboard({ title: 'SAY', value: '', maximum: LINE_MAXIMUM, done: (line) => say(line) });
       return;
     }
     if (me === 'name') {
-      openDotKeyboard({ title: 'MY NAME', value: anc.reply.chat.name, max: NAME_COLUMNS * 2, done: (name) => { if (name) anc.set({ chat: { name } }); else this.render(); } });
+      openDotKeyboard({ title: 'MY NAME', value: anc.reply.chat.name, maximum: NAME_COLUMNS * 2, done: (name) => { if (name) anc.set({ chat: { name } }); else this.render(); } });
       return;
     }
     const seat = target.closest<HTMLElement>('[data-anc-seat]');
@@ -354,7 +354,7 @@ export class AncView {
   private typeAddress(seatIndex: number): void {
     const seat = anc.reply.chat.seats[seatIndex];
     const others = anc.reply.chat.seats.map((other) => other.addr.toUpperCase()).filter(Boolean);
-    openDotKeyboard({ title: `SEAT ${seatIndex + 2} ADDRESS`, value: seat?.addr ?? '', max: ADDRESS_MAXIMUM, words: others, done: (typed) => setSeat(seatIndex, { addr: typed || 'NONE' }) });
+    openDotKeyboard({ title: `SEAT ${seatIndex + 2} ADDRESS`, value: seat?.addr ?? '', maximum: ADDRESS_MAXIMUM, words: others, done: (typed) => setSeat(seatIndex, { addr: typed || 'NONE' }) });
   }
 
   /**
