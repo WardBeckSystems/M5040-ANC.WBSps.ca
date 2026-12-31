@@ -1564,14 +1564,14 @@ dependencies = [
 [[package]]
 name = "wbs-log"
 version = "26.12.22"
-source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?tag=v1.0.0#dc8dc25cd0491f047b4ac767e3d53eedd0b391bb"
+source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?rev=0df22941891050503d59756e6fcc47556fdf4607#0df22941891050503d59756e6fcc47556fdf4607"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "wbs-speech"
-version = "26.12.22"
+version = "26.12.30"
 dependencies = [
  "candle-core",
  "candle-nn",
