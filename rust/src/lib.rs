@@ -14,6 +14,8 @@
 //! - art.rs: the moving ASCII (American Standard Code for Information Interchange) art of the ART key.
 //! - scte.rs: the SCTE (Society of Cable Telecommunications Engineers) bucket: the generators of SCTE 104 triggers (M5041S, M5041T, M5041B) and the
 //!   receiver M5041R that judges them (/api/scte).
+//! - scte_listener.rs, scte_connection.rs: SCTE 104 over TCP (Transmission Control Protocol), as the injector and as the automation system; scte_link.rs
+//!   is what both need of a connection.
 //! - plugin.rs: the plugin that connects the crate to the Tap host.
 //!
 //! M5040G, the generator, sends one RTP (Real-time Transport Protocol) packet for each TC100 frame, 100 packets a second. The packets use RFC 8331,
@@ -61,6 +63,9 @@ mod panels;
 pub mod plugin;
 mod receiver;
 mod scte;
+mod scte_connection;
+mod scte_link;
+mod scte_listener;
 mod store;
 
 pub use chat::chat_group;
@@ -205,6 +210,8 @@ pub fn start() {
     let _ = std::thread::Builder::new().name("anc-chat".into()).spawn(chat::chat_loop);
     let _ = std::thread::Builder::new().name("anc-panels".into()).spawn(panels::panels_loop);
     let _ = std::thread::Builder::new().name("scte".into()).spawn(scte::scte_loop);
+    let _ = std::thread::Builder::new().name("scte-listen".into()).spawn(scte_listener::listener_loop);
+    let _ = std::thread::Builder::new().name("scte-connect".into()).spawn(scte_connection::connection_loop);
     let _ = std::thread::Builder::new().name("anc-song".into()).spawn(generator::song_loop);
     // Announce again each 30 seconds: Discovery waits some time before it announces anything.
     let _ = std::thread::Builder::new().name("anc-sap".into()).spawn(|| loop {

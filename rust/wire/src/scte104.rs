@@ -18,8 +18,23 @@
 //! ```
 //!
 //! The operations that this file knows: splice_request_data 0x0101 (a splice_insert), splice_null 0x0102,
-//! time_signal_request_data 0x0104 and insert_segmentation_descriptor_request_data 0x010B. Any other is kept as bytes.
-//! The layout follows ANSI/SCTE 104 2012 (no sub-segment fields); a receiver of a newer sender reads the same bytes.
+//! time_signal_request_data 0x0104 and insert_segmentation_descriptor_request_data 0x010B, and those of additions.rs. Any other is kept as
+//! bytes. The layout follows ANSI/SCTE 104 2012. The sub-segment fields that newer editions put after it (insert_sub_segment_info (8),
+//! sub_segment_num (8), sub_segments_expected (8)) are as a capture of m1tk4/wireshark-scte (MIT licence) has them.
+//!
+//! - additions.rs: the operations that add something to the splice or the time signal before them.
+//! - single.rs: the single_operation_message (init_request, alive_request, the answers).
+//! - frames.rs: the messages of a TCP (Transmission Control Protocol) connection.
+//! - parts.rs: a message split over several ancillary packets.
+//! - time.rs: what a timestamp means.
+
+pub mod additions;
+pub mod frames;
+pub mod parts;
+pub mod single;
+mod time;
+
+pub use additions::{Addition, InsertDescriptor, ProprietaryCommand, TimeOfDay, Tones, LARGEST_TIER};
 
 /// The data identifier of an SCTE 104 ANC (Ancillary data) packet. Why: the receiver picks these packets out of the stream.
 pub const DID: u8 = 0x41;
@@ -27,6 +42,9 @@ pub const DID: u8 = 0x41;
 pub const SDID: u8 = 0x07;
 /// The ST 2010 payload descriptor of a whole message in one packet: version 1, not continued, not following, not a duplicate.
 pub const PAYLOAD_DESCRIPTOR: u8 = 0x08;
+/// The largest message that is put together from parts, or taken from a connection. Our choice: a comment in libklvanc gives 2000 bytes as the
+/// limit of ST 2010, and the size field could tell 65535.
+pub const MAXIMUM_MESSAGE_BYTES: usize = 4096;
 /// The bit of the payload descriptor that marks a duplicate message.
 const DUPLICATE_BIT: u8 = 0x01;
 /// The reserved word that begins a multiple_operation_message. Why: a single_operation_message begins with an operation identifier.
@@ -39,7 +57,31 @@ pub mod operation {
     pub const SPLICE_REQUEST: u16 = 0x0101;
     pub const SPLICE_NULL: u16 = 0x0102;
     pub const TIME_SIGNAL: u16 = 0x0104;
+    pub const INSERT_DESCRIPTOR: u16 = 0x0108;
+    /// insert_DTMF_descriptor_request_data (dual-tone multi-frequency).
+    pub const INSERT_TONES_DESCRIPTOR: u16 = 0x0109;
+    pub const INSERT_AVAILABLE_DESCRIPTOR: u16 = 0x010A;
     pub const INSERT_SEGMENTATION_DESCRIPTOR: u16 = 0x010B;
+    pub const PROPRIETARY_COMMAND: u16 = 0x010C;
+    pub const INSERT_TIER: u16 = 0x010F;
+    pub const INSERT_TIME_DESCRIPTOR: u16 = 0x0110;
+
+    /// Tells if this crate has a type for the operation. Why: an unknown operation with such an identifier has the wrong length.
+    pub fn is_known(operation_identifier: u16) -> bool {
+        matches!(
+            operation_identifier,
+            SPLICE_REQUEST
+                | SPLICE_NULL
+                | TIME_SIGNAL
+                | INSERT_DESCRIPTOR
+                | INSERT_TONES_DESCRIPTOR
+                | INSERT_AVAILABLE_DESCRIPTOR
+                | INSERT_SEGMENTATION_DESCRIPTOR
+                | PROPRIETARY_COMMAND
+                | INSERT_TIER
+                | INSERT_TIME_DESCRIPTOR
+        )
+    }
 }
 
 /// What a splice_insert does (SCTE 104, splice_insert_type).
@@ -123,6 +165,15 @@ pub struct Segmentation {
     pub no_regional_blackout: bool,
     pub archive_allowed: bool,
     pub device_restrictions: u8,
+    /// The place of this segment in a collection of smaller ones. None: the sender did not ask for the fields.
+    pub sub_segments: Option<SubSegments>,
+}
+
+/// The sub-segment fields of a segmentation descriptor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubSegments {
+    pub number: u8,
+    pub expected: u8,
 }
 
 /// One operation of a message.
@@ -134,6 +185,8 @@ pub enum Operation {
     /// A time_signal: the pre-roll in milliseconds (it does nothing without a segmentation descriptor beside it).
     TimeSignal { lead_time_milliseconds: u16 },
     Segmentation(Segmentation),
+    /// Something more about the splice or the time signal before it.
+    Addition(Addition),
     /// An operation that this file does not read: its identifier and its data.
     Unknown { operation_identifier: u16, data: Vec<u8> },
 }
@@ -179,19 +232,25 @@ pub enum DecodeError {
     Truncated,
     /// The user data words begin with the message itself: the ST 2010 payload descriptor is missing.
     NoPayloadDescriptor,
-    /// A payload descriptor that this file does not read (a message split over packets, or another version).
+    /// A payload descriptor that this file does not read (a message split over packets, which parts.rs puts together, or another version).
     PayloadDescriptor(u8),
+    /// A multiple_operation_message where a single_operation_message was expected.
+    MultipleOperation,
+    /// The message_size is not the number of bytes.
+    MessageSize { said: u16, received: usize },
 }
 
 impl std::fmt::Display for DecodeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DecodeError::TooShort(bytes) => write!(formatter, "only {bytes} bytes: a message has at least {FIXED_BYTES}"),
-            DecodeError::SingleOperation(word) => write!(formatter, "a single_operation_message (it begins with {word:#06X}, not 0xFFFF): not read here"),
+            DecodeError::SingleOperation(word) => write!(formatter, "a single_operation_message (it begins with {word:#06X}, not 0xFFFF): it belongs on a connection, not here"),
             DecodeError::TimeType(number) => write!(formatter, "time_type {number}: only 0 none, 1 UTC, 2 VITC and 3 GPI exist"),
             DecodeError::Truncated => write!(formatter, "the bytes end inside an operation or the timestamp"),
             DecodeError::NoPayloadDescriptor => write!(formatter, "the ST 2010 payload descriptor (0x08) is missing before the message"),
             DecodeError::PayloadDescriptor(byte) => write!(formatter, "payload descriptor {byte:#04X}: only a whole version 1 message in one packet (0x08 or 0x09) is read"),
+            DecodeError::MultipleOperation => write!(formatter, "a multiple_operation_message (it begins with 0xFFFF), not a single one"),
+            DecodeError::MessageSize { said, received } => write!(formatter, "message_size says {said} bytes, and {received} came"),
         }
     }
 }
@@ -228,8 +287,12 @@ fn operation_data(operation: &Operation) -> (u16, Vec<u8>) {
                 segmentation.archive_allowed as u8,
                 segmentation.device_restrictions,
             ]);
+            if let Some(sub_segments) = segmentation.sub_segments {
+                data.extend_from_slice(&[1, sub_segments.number, sub_segments.expected]);
+            }
             (operation::INSERT_SEGMENTATION_DESCRIPTOR, data)
         }
+        Operation::Addition(addition) => (addition.operation_identifier(), addition.data()),
         Operation::Unknown { operation_identifier, data } => (*operation_identifier, data.clone()),
     }
 }
@@ -245,7 +308,7 @@ pub fn user_data_words(message: &Message) -> Vec<u8> {
 
 /// Reads the user data words of an ANC packet: the ST 2010 payload descriptor, then the message.
 ///
-/// Why: the receiver reads each packet of DID 0x41 / SDID 0x07 with it.
+/// Why: for a reader of one packet. The receiver takes the packets with [`parts::Reassembly`], which also reads split messages.
 pub fn read_user_data_words(words: &[u8]) -> Result<(Message, u16), DecodeError> {
     match words {
         [] => Err(DecodeError::TooShort(0)),
@@ -297,6 +360,11 @@ impl<'bytes> Reader<'bytes> {
         let slice = &self.bytes[self.position..end];
         self.position = end;
         Ok(slice)
+    }
+    fn rest(&mut self) -> &'bytes [u8] {
+        let slice = &self.bytes[self.position..];
+        self.position = self.bytes.len();
+        slice
     }
     fn byte(&mut self) -> Result<u8, DecodeError> {
         Ok(self.take(1)?[0])
@@ -352,9 +420,14 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
                     no_regional_blackout: reader.byte()? != 0,
                     archive_allowed: reader.byte()? != 0,
                     device_restrictions: reader.byte()?,
+                    sub_segments: match reader.byte() {
+                        // the fields are not there, or the sender says that they mean nothing
+                        Err(_) | Ok(0) => None,
+                        Ok(_) => Some(SubSegments { number: reader.byte()?, expected: reader.byte()? }),
+                    },
                 }))
             }
-            _ => None,
+            _ => Addition::read(operation_identifier, data)?.map(Operation::Addition),
         })
     })();
     match result {
@@ -365,7 +438,7 @@ fn read_operation(operation_identifier: u16, data: &[u8]) -> Operation {
 
 /// Reads the bytes of a message. Gives the message, and the message_size it said (the receiver checks it against the bytes).
 ///
-/// Why: read_user_data_words() reads each packet with it.
+/// Why: the judge reads each message with it, and read_user_data_words() each packet.
 pub fn decode(bytes: &[u8]) -> Result<(Message, u16), DecodeError> {
     if bytes.len() < FIXED_BYTES {
         return Err(DecodeError::TooShort(bytes.len()));
@@ -491,7 +564,7 @@ mod tests {
     fn every_operation_round_trips() {
         let segmentation = Segmentation {
             event_identifier: 99, cancel: false, duration_seconds: 30, upid_type: 0x0F, upid: b"urn:wbs:ad:1".to_vec(), type_identifier: 0x30, segment_number: 1, segments_expected: 1,
-            duration_extension_frames: 0, delivery_not_restricted: true, web_delivery_allowed: true, no_regional_blackout: true, archive_allowed: true, device_restrictions: 3,
+            duration_extension_frames: 0, delivery_not_restricted: true, web_delivery_allowed: true, no_regional_blackout: true, archive_allowed: true, device_restrictions: 3, sub_segments: None,
         };
         let message = Message {
             protocol_version: 0, automation_system_index: 2, message_number: 200, splice_process_identifier_index: 0x0102, scte35_protocol_version: 0,
