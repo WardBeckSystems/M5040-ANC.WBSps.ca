@@ -4,7 +4,7 @@
 use super::*;
 use wbs_anc_wire::{tag, FIXED, FORMAT};
 
-/// Gives a chat line from BOB (sender 0xB0B), said at 13:45:07.870 UTC on 2026-12-14.
+/// Gives a chat line from BOB (sender 0xB0B), said at 13:45:07.870 UTC (Coordinated Universal Time) on 2026-12-14.
 fn bob(sequence: u32, text: &str) -> TimedRecord {
     TimedRecord { sender: 0xB0B, sequence, time_milliseconds: 1_797_255_907_870, name: "BOB".into(), text: text.into() }
 }
@@ -41,7 +41,7 @@ fn a_record_built_by_hand_decodes_and_bad_ones_do_not() {
     assert_eq!(decode(&[FORMAT, tag::SENDER, 4, 0, 0, 0, 1]), None, "no SEQ");
     assert_eq!(decode(&[FORMAT, tag::SENDER, 2, 0, 1, tag::SEQUENCE, 4, 0, 0, 0, 1]), None, "a SENDER of 2 bytes");
     assert_eq!(decode(&[FORMAT, tag::SENDER, 4, 0, 0, 0, 1, tag::SEQUENCE, 4, 0, 0, 0, 1, tag::TEXT, 9, b'A']), None, "a field past the end");
-    // Slice 1's plain UDW (sequence, name length, name, text) is not a record.
+    // Slice 1's plain UDW (User Data Words) (sequence, name length, name, text) is not a record.
     assert_eq!(decode(&[2, 1, 3, b'B', b'O', b'B', b'H', b'I']), None);
 }
 
@@ -57,7 +57,7 @@ fn a_long_line_is_cut_to_255_bytes_on_a_character() {
     assert_eq!(decode(&record_bytes).unwrap().name.len(), MAXIMUM_NAME_BYTES);
     let record_bytes = encode(&TimedRecord { name: "N".repeat(80), ..bob(1, &long) });
     assert!(record_bytes.len() <= 255, "{} bytes", record_bytes.len());
-    // Through the ANC packet and back: ST 291 carries all 255 bytes.
+    // Through the ANC (ancillary data) packet and back: ST 291 carries all 255 bytes.
     let payload = st2110_40::payload(0, 0, &[AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&TimedRecord { text: long, ..bob(7, "") }) }]);
     let back = st2110_40::parse_payload(&payload).unwrap();
     assert!(back.packets[0].checksum_ok);
@@ -278,7 +278,7 @@ fn the_log_line_and_the_transcript() {
     assert_eq!(rows[1]["text"], "GO");
 }
 
-/// An MXL SDK in memory: each flow keeps its grains by index. Why: the room's MXL path is tested without libmxl.
+/// An MXL (Media eXchange Layer) SDK (Software Development Kit) in memory: each flow keeps its grains by index. Why: the room's MXL path is tested without libmxl.
 #[derive(Default)]
 struct FakeSdk {
     flows: Mutex<std::collections::HashMap<String, (String, Vec<(u64, Vec<u8>)>)>>,
@@ -420,7 +420,7 @@ fn an_mxl_seat_and_the_mxl_setting_survive_the_save_and_the_load() {
 
 #[test]
 fn a_line_sent_on_loopback_is_heard_on_a_seat() {
-    // The same RTP packet as chat_loop sends, to 127.0.0.1 (as in WBS_DRY_RUN), on a port of this test only.
+    // The same RTP (Real-time Transport Protocol) packet as chat_loop sends, to 127.0.0.1 (as in WBS_DRY_RUN), on a port of this test only.
     let port = 40_000 + (std::process::id() % 20_000) as u16;
     let receive_socket = receiver::in_socket(Ipv4Addr::LOCALHOST, port).unwrap();
     let mut chat_room = Room::new("ME".into());
@@ -441,4 +441,98 @@ fn a_line_sent_on_loopback_is_heard_on_a_seat() {
     assert_eq!((heard[0].name.as_str(), heard[0].text.as_str(), heard[0].seat), ("ME", "TAKE TWO", 1));
     assert_eq!((heard[0].sender, heard[0].sequence), (chat_room.sender, chat_room.last_sequence), "the sender and the sequence came as fields");
     assert!((heard[0].at - wbs_common::now_seconds()).abs() < 5.0, "stamped when it was said");
+}
+
+/// Gives a line from BOB that this machine heard `days` days before `now`.
+fn line_of_age(now: f64, days: f64, text: &str) -> Line {
+    let heard = now - days * 86_400.0;
+    Line { at: heard, timecode: String::new(), heard, seat: 1, sender: 0xB0B, name: "BOB".into(), text: text.into(), sequence: 1, mark: Mark::default() }
+}
+
+/// Gives a new folder of one test and the transcript path in it.
+fn transcript_folder(name: &str) -> (PathBuf, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("wbs-anc-chat-{name}-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("anc-chat.jsonl");
+    (folder, path)
+}
+
+/// Why: without the removal call in chat_loop no line ever goes. The transcript is beside the test's own log.
+#[test]
+fn the_chat_thread_removes_old_lines_when_it_starts() {
+    let path = transcript_path();
+    assert!(path.starts_with(std::env::temp_dir()), "a test never touches the Tap's own transcript: {path:?}");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    append(&path, &line_of_age(wbs_common::now_seconds(), 31.0, "OLD FOR THE THREAD")).unwrap();
+    std::thread::spawn(chat_loop);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read_to_string(&path).unwrap().contains("OLD FOR THE THREAD") {
+        assert!(Instant::now() < deadline, "the old line is still there");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Why: a line appended during a rewrite that did not hold the lock would be lost.
+#[test]
+fn an_append_and_a_rewrite_wait_for_the_lock_of_the_transcript() {
+    let (folder, path) = transcript_folder("lock");
+    let now = 1_800_000_000.0;
+    append(&path, &line_of_age(now, 31.0, "OLD")).unwrap();
+    let held = TRANSCRIPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (append_path, prune_path) = (path.clone(), path.clone());
+    let appending = std::thread::spawn(move || append(&append_path, &line_of_age(now, 0.0, "NEW")).unwrap());
+    let pruning = std::thread::spawn(move || prune(&prune_path, now).unwrap());
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!appending.is_finished() && !pruning.is_finished(), "both wait");
+    drop(held);
+    appending.join().unwrap();
+    assert_eq!(pruning.join().unwrap(), 1);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("NEW"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Why: a rewrite in place that stopped part of the way would lose lines. A second name of the old file shows that the
+/// old file is never written.
+#[test]
+fn a_rewrite_replaces_the_transcript_and_never_writes_into_it() {
+    let (folder, path) = transcript_folder("rename");
+    let now = 1_800_000_000.0;
+    for (days, text) in [(31.0, "OLD"), (1.0, "NEW")] {
+        append(&path, &line_of_age(now, days, text)).unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    let second_name = folder.join("second-name.jsonl");
+    std::fs::hard_link(&path, &second_name).unwrap();
+    assert_eq!(prune(&path, now).unwrap(), 1);
+    assert_eq!(std::fs::read(&second_name).unwrap(), before);
+    assert_ne!(std::fs::read(&path).unwrap(), before);
+    // A rewrite that cannot make its new file leaves the transcript as it was.
+    let kept = std::fs::read(&path).unwrap();
+    std::fs::create_dir(path.with_extension("jsonl.new")).unwrap();
+    assert!(prune(&path, now + 31.0 * 86_400.0).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), kept);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Why: lines arrive while the old ones are removed; none of them may be lost.
+#[test]
+fn no_line_is_lost_when_lines_arrive_during_rewrites() {
+    let (folder, path) = transcript_folder("load");
+    let now = 1_800_000_000.0;
+    let append_path = path.clone();
+    let appending = std::thread::spawn(move || {
+        for _ in 0..500 {
+            append(&append_path, &line_of_age(now, 31.0, "OLD")).unwrap();
+            append(&append_path, &line_of_age(now, 0.0, "NEW")).unwrap();
+        }
+    });
+    while !appending.is_finished() {
+        prune(&path, now).unwrap();
+    }
+    appending.join().unwrap();
+    prune(&path, now).unwrap();
+    let transcript = std::fs::read_to_string(&path).unwrap();
+    assert_eq!((transcript.matches("\"NEW\"").count(), transcript.matches("\"OLD\"").count()), (500, 0));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
