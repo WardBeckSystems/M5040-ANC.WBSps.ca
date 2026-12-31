@@ -601,6 +601,9 @@ With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK a
 | 5 | **BREAK** | Sets the length of each break, from 10 s to 3:00. It starts at 30 s. |
 | 6 | **EVERY** | Sets the time from one break to the next, from 30 s to 30:00. It starts at 2:00. |
 | 7 | **SENT** | Shows the last five messages. |
+| 8 | **CONNECT** | In INJECTOR. Opens or closes the connection to the injector. It never opens by itself, and it does not come back after a fault. |
+| 9 | **ADDRESS:PORT** | In INJECTOR. Shows the address of the injector or splicer. Set it through the API of the Audio Tap. The Tap keeps it. |
+| 10 | **Injector line** | In INJECTOR. Shows OFF, OPENING or OPEN, and how many orders the injector accepted, refused or did not answer. |
 
 #### How to test a splicer for a long time
 
@@ -619,6 +622,15 @@ With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK a
 3. Look at the count of messages on the splicer.
 
 **Result:** The splicer counts one message each second, and the programme does not change.
+
+#### How to send the orders to an injector too
+
+1. Read ADDRESS:PORT in INJECTOR. Make sure that it is the address of the injector.
+2. Turn CONNECT to ON.
+3. Wait for OPEN on the Injector line.
+4. Push CUE OUT on the M5041S.
+
+**Result:** The Injector line counts one more OK when the injector accepts the order.
 
 #### If something is wrong
 
@@ -649,6 +661,9 @@ The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this
 | 5 | **Counts** | Show MESSAGES, REPEATS, OK, WARN, FAIL and GAPS. GAPS are lost packets. |
 | 6 | **Break clock** | Shows IN PROGRAMME, or IN BREAK with the number of the event and its time. |
 | 7 | **Judged list** | Shows the last 12 messages with the result and the reason. |
+| 8 | **LISTEN** | In TCP. Waits for automation systems that send SCTE 104 over TCP, and judges their orders. It is OFF after each start. |
+| 9 | **INTERFACE:PORT** | In TCP. Shows where the listener waits. 127.0.0.1 is this computer only. Set it through the API of the Audio Tap. |
+| 10 | **Listener line** | In TCP. Shows how many automation systems are connected, and the messages with OK, WARN and FAIL. |
 
 #### How to check your own cue keys
 
@@ -667,6 +682,15 @@ The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this
 4. Read WARN and FAIL in the Counts, and the reasons in the Judged list.
 
 **Result:** Each message has a result, and a WARN or a FAIL tells you what to correct.
+
+#### How to check an automation system over TCP
+
+1. Read INTERFACE:PORT in TCP. Make sure that the automation system can reach that address.
+2. Turn LISTEN to ON.
+3. Ask the operator to connect and to run one break.
+4. Read the Listener line.
+
+**Result:** The line shows 1 OF 4 CONNECTED, and each order has OK, WARN or FAIL.
 
 #### If something is wrong
 
@@ -1310,7 +1334,7 @@ An unknown key in `additions` is refused. A message that does not fit in one anc
 
 ### SCTE 104 over TCP
 
-SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. They are in the API only; the faces do not show them yet. `anc.json` keeps where the listener listens (`interface`, `port`) and which injector the connection names (`address`, `port` and the two indexes). It does not keep `enable` or `connect`: after each start the listener is off and the connection is closed.
+SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. The listener is the TCP group of the M5041R face (LISTEN), and the connection is the INJECTOR group of the M5041B face (CONNECT). Each face shows its address and does not set it: the addresses, the indexes and the listener's CLEAR are in the API only (the console takes no new native text field). `anc.json` keeps where the listener listens (`interface`, `port`) and which injector the connection names (`address`, `port` and the two indexes). It does not keep `enable` or `connect`: after each start the listener is off and the connection is closed.
 
 | End | Does |
 |---|---|
