@@ -17,7 +17,7 @@ pub mod queue;
 /// The RFC 8331 writer and reader, ATC timecode and the CDP.
 pub mod st2110_40;
 
-use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+use socket2::SockAddr;
 use st2110_40::{AncPacket, CHAT_SDID, TEXT_DID};
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 
@@ -166,15 +166,13 @@ pub fn caption_burst(text: &str) -> Vec<[u8; 2]> {
 
 /// Opens the generator's UDP socket: multicast TTL (Time To Live; WBS_AES67_TTL, default 16), loopback on, the host's interface.
 ///
+/// When the host's interface is local only (Wi-Fi, by default), the socket sends on the loopback: the packets stay on this
+/// computer (Ward-Beck-Audio-Tap#183).
+///
 /// Why: the receiver on the same Tap must hear the generator (loopback), and the TTL must match the AES67 senders.
 pub fn out_socket() -> std::io::Result<UdpSocket> {
-    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
-    socket.set_multicast_ttl_v4(std::env::var("WBS_AES67_TTL").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(16))?;
-    socket.set_multicast_loop_v4(true)?;
-    let host = wbs_net::host_ip_version_4();
-    if !host.is_loopback() {
-        let _ = socket.set_multicast_if_v4(&host);
-    }
+    let time_to_live = std::env::var("WBS_AES67_TTL").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(16);
+    let socket = wbs_net::GatedSocket::multicast(time_to_live)?.into_socket_kept_local("ancillary data")?;
     socket.bind(&SockAddr::from(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)))?;
     Ok(socket.into())
 }
