@@ -202,13 +202,13 @@ pub(crate) fn in_socket(group: Ipv4Addr, port: u16) -> std::io::Result<UdpSocket
     if group.is_multicast() {
         let mut joined = 0;
         for (interface_index, _) in wbs_sys::interfaces() {
-            if wbs_net::join_v4(&socket, &group, socket2::InterfaceIndexOrAddress::Index(interface_index)).is_ok() {
+            if wbs_net::join_multicast_version_4(&socket, &group, socket2::InterfaceIndexOrAddress::Index(interface_index)).is_ok() {
                 joined += 1;
             }
         }
         if joined == 0 {
             // Local only (Tap #9): wbs_net refuses the join.
-            wbs_net::join_v4(&socket, &group, socket2::InterfaceIndexOrAddress::Address(Ipv4Addr::UNSPECIFIED))?;
+            wbs_net::join_multicast_version_4(&socket, &group, socket2::InterfaceIndexOrAddress::Address(Ipv4Addr::UNSPECIFIED))?;
         }
     }
     socket.set_read_timeout(Some(Duration::from_millis(250)))?;
@@ -250,7 +250,7 @@ pub(crate) fn receiver_loop() {
         }
         let Some((_, sock, _)) = joined.as_ref() else { continue };
         let got = sock.recv_from(&mut buffer);
-        let now = wbs_common::now_f64();
+        let now = wbs_common::now_seconds();
         if window.0.elapsed() >= Duration::from_secs(1) {
             let mut receiver = lock(receiver_state());
             receiver.packets_per_second = (receiver.packets - window.1) as f64 / window.0.elapsed().as_secs_f64();
@@ -378,7 +378,7 @@ fn caption_byte_pair(receiver: &mut Receiver, first: u8, second: u8) {
 /// Gives the receiver's part of GET /api/anc. Why: the face shows these fields on the M5040R.
 pub(crate) fn receiver_json() -> Value {
     let receiver = lock(receiver_state());
-    let now = wbs_common::now_f64();
+    let now = wbs_common::now_seconds();
     json!({
         "enable": receiver.enable, "src": receiver.source, "src_name": receiver.source_name, "group": receiver.group, "port": receiver.port,
         "packets": receiver.packets, "anc": receiver.anc, "pps": (receiver.packets_per_second * 10.0).round() / 10.0,
@@ -422,7 +422,7 @@ mod tests {
     use crate::generator::tc100;
     use wbs_anc_wire::caption_burst;
     use crate::st2110_40::AncPacket;
-    use crate::PT;
+    use crate::PAYLOAD_TYPE;
 
     #[test]
     fn sdp_fps_reads_the_rate() {
@@ -453,10 +453,10 @@ mod tests {
         let tc = tc100(100 * 3600 + 87);
         let word = wbs_generators::ltc::word(&wbs_generators::ltc::RATES[6], tc);
         let packets = vec![
-            AncPacket { c: false, line: 9, hoffset: 0, stream: None, did: 0x60, sdid: 0x60, udw: st2110_40::atc_from_word(&word) },
-            AncPacket { c: false, line: 11, hoffset: 0, stream: None, did: 0x50, sdid: 0x01, udw: b"META".to_vec() },
+            AncPacket { colour_difference: false, line: 9, horizontal_offset: 0, stream: None, did: 0x60, sdid: 0x60, udw: st2110_40::atc_from_word(&word) },
+            AncPacket { colour_difference: false, line: 11, horizontal_offset: 0, stream: None, did: 0x50, sdid: 0x01, udw: b"META".to_vec() },
         ];
-        let mut packet = st2110_40::rtp_header(true, PT, 1, 0, 1).to_vec();
+        let mut packet = st2110_40::rtp_header(true, PAYLOAD_TYPE, 1, 0, 1).to_vec();
         packet.extend_from_slice(&st2110_40::payload(0, 0, &packets));
         take(&packet, "10.0.0.1:5040", 1.0);
         let receiver = lock(receiver_state());

@@ -9,8 +9,8 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
-use wbs_rackio::{lock, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
-use wbs_speech::cut::{Cutter, To16k};
+use wbs_rackio::{lock, Reader, MAXIMUM_BLOCK, MAXIMUM_CHANNELS, RING_SECONDS};
+use wbs_speech::cut::{Cutter, To16Kilohertz};
 
 /// The audio sent on, with its width and rate. Why: a new width or rate needs a new flow.
 struct Out(Arc<MxlFlow>, usize, u32);
@@ -24,7 +24,7 @@ fn open(old: Option<Out>, channels: usize, rate: u32) -> Option<Out> {
         close(Some(previous));
     }
     let mxl_engine = engine();
-    let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), AUDIO_FLOW, "M5040C AUDIO", rate, channels, rate as usize * RING_S, 256, "rack"));
+    let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), AUDIO_FLOW, "M5040C AUDIO", rate, channels, rate as usize * RING_SECONDS, 256, "rack"));
     wbs_mxl::register_flow(flow.clone());
     Some(Out(flow, channels, rate))
 }
@@ -44,7 +44,7 @@ pub(crate) fn run(phrase_sender: SyncSender<Job>) {
     let mut cursor = 0usize;
     let mut tries: Option<Instant> = None;
     let mut cutter = Cutter::default();
-    let mut to_16_kilohertz = To16k::new(48_000);
+    let mut to_16_kilohertz = To16Kilohertz::new(48_000);
     let mut pass = Instant::now();
     while !wbs_common::is_shutting_down() {
         let now = GENERATION.load(Ordering::Acquire);
@@ -62,10 +62,10 @@ pub(crate) fn run(phrase_sender: SyncSender<Job>) {
         let Some(open_reader) = &reader else {
             if !source.is_empty() && tries.is_none_or(|tried| tried.elapsed() >= Duration::from_secs(1)) {
                 tries = Some(Instant::now());
-                match Reader::open(&source).filter(|candidate| (1..=MAX_CHANNELS).contains(&candidate.channels())) {
+                match Reader::open(&source).filter(|candidate| (1..=MAXIMUM_CHANNELS).contains(&candidate.channels())) {
                     Some(opened) => {
                         cursor = opened.head().unwrap_or(0);
-                        to_16_kilohertz = To16k::new(opened.rate());
+                        to_16_kilohertz = To16Kilohertz::new(opened.rate());
                         cutter = Cutter::default();
                         pass = Instant::now();
                         out = open(out.take(), opened.channels(), opened.rate());
@@ -81,7 +81,7 @@ pub(crate) fn run(phrase_sender: SyncSender<Job>) {
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let (Some(head), ring_length) = (open_reader.head(), open_reader.len().max(1)) else { reader = None; continue };
+        let (Some(head), ring_length) = (open_reader.head(), open_reader.ring_length().max(1)) else { reader = None; continue };
         let mut available = (head + ring_length - cursor) % ring_length;
         if available == 0 {
             pass = Instant::now();
@@ -90,21 +90,21 @@ pub(crate) fn run(phrase_sender: SyncSender<Job>) {
         }
         // A late caption is better than a missing word: it catches up from as far back as the ring safely holds.
         if available > ring_length / 5 * 4 {
-            cursor = (head + ring_length - MAX_BLOCK) % ring_length;
-            available = MAX_BLOCK;
+            cursor = (head + ring_length - MAXIMUM_BLOCK) % ring_length;
+            available = MAXIMUM_BLOCK;
         }
-        let frames = available.min(MAX_BLOCK);
+        let frames = available.min(MAXIMUM_BLOCK);
         let block = open_reader.read(cursor, frames); // It waits here while the Tap sleeps (wbs_common::demand).
         if pass.elapsed() > Duration::from_millis(1500) {
             // It slept (nobody looks and SEND is off): what was said before and what comes now are not one phrase.
-            (cutter, to_16_kilohertz, pass) = (Cutter::default(), To16k::new(open_reader.rate()), Instant::now());
+            (cutter, to_16_kilohertz, pass) = (Cutter::default(), To16Kilohertz::new(open_reader.rate()), Instant::now());
             cursor = open_reader.head().unwrap_or(0);
             continue;
         }
         pass = Instant::now();
         cursor = (cursor + frames) % ring_length;
         let behind = ((head + ring_length - cursor) % ring_length) as f64 / open_reader.rate().max(1) as f64;
-        let at = wbs_common::now_f64() - behind;
+        let at = wbs_common::now_seconds() - behind;
         if let Some(output) = &out {
             let planar: Vec<Vec<f64>> = block.iter().map(|channel| channel.iter().map(|sample| *sample as f64).collect()).collect();
             wbs_mxl::write_planar(&output.0, &planar);

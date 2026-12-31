@@ -12,14 +12,14 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order"] }
 socket2 = { version = "0.5", features = ["all"] }
 wbs-anc-wire = { path = "wire" }
-wbs-common = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-generators = { git = "https://github.com/WardBeckSystems/M452S-Generators.WBSps.ca", rev = "1d8f53c296c95dd4ff45f1fe09bb11a5e4d59ed6" }
-wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-sdp = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
-wbs-sys = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-common = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-generators = { git = "https://github.com/WardBeckSystems/M452S-Generators.WBSps.ca", rev = "c01c6645b339f87076e6357ca4c174f615308bb4" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-sdp = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-sys = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
 
 [build-dependencies]
-wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }

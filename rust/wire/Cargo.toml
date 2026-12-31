@@ -10,7 +10,7 @@ publish = false
 # Audio Tap patches that address to its SUB MODULE - core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
 socket2 = { version = "0.5", features = ["all"] }
-wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-net = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
 
 [dev-dependencies]
-wbs-generators = { git = "https://github.com/WardBeckSystems/M452S-Generators.WBSps.ca", rev = "1d8f53c296c95dd4ff45f1fe09bb11a5e4d59ed6" }
+wbs-generators = { git = "https://github.com/WardBeckSystems/M452S-Generators.WBSps.ca", rev = "c01c6645b339f87076e6357ca4c174f615308bb4" }

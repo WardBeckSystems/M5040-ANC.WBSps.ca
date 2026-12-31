@@ -4,7 +4,7 @@
 //! Why a separate file: the host contract (wbs_plugin::Plugin) is one job, apart from the generator and the
 //! receiver. Used by lib.rs (plug() is re-exported) and by the Tap host, which calls plug().
 
-use wbs_plugin::reply::{loads_obj, refused};
+use wbs_plugin::reply::{loads_object, refused};
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 /// The ANC plugin. Why: the host calls its methods for each request and at the start.
@@ -41,7 +41,7 @@ impl Plugin for AncPlugin {
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         if path == "/api/scte" {
             return Some((|| {
-                let fields = loads_obj(body)?;
+                let fields = loads_object(body)?;
                 if let Some(why) = wbs_common::profile::refuse_transmit().filter(|_| crate::scte_would_start(&fields)) {
                     return Ok(refused(&why));
                 }
@@ -49,7 +49,7 @@ impl Plugin for AncPlugin {
             })());
         }
         (path == "/api/anc").then(|| {
-            let fields = loads_obj(body)?;
+            let fields = loads_object(body)?;
             if let Some(why) = wbs_common::profile::refuse_transmit().filter(|_| crate::would_start(&fields)) {
                 return Ok(refused(&why));
             }
@@ -69,26 +69,26 @@ pub fn plug() {
 /// Gives the ANC parameters for the registry: anc/….
 ///
 /// Why: IS-07, IS-12, the API (Application Programming Interface) card and LOGIC read and write the rack through these parameters.
-pub fn params() -> Vec<wbs_plugin::params::Param> {
-    use wbs_plugin::params::Param;
+pub fn params() -> Vec<wbs_plugin::params::Parameter> {
+    use wbs_plugin::params::Parameter;
     const MODULE: &str = "anc";
     const ENDPOINT: &str = "/api/anc";
     let mut parameters = vec![
-        Param::boolean(MODULE, "anc/gen/enable", "M5040G · SEND").read(ENDPOINT, "/gen/enable").write(ENDPOINT, r#"{"gen": {"enable": $v}}"#).on_air(),
-        Param::boolean(MODULE, "anc/gen/meta", "M5040G · META").read(ENDPOINT, "/gen/meta").write(ENDPOINT, r#"{"gen": {"meta": $v}}"#),
-        Param::text(MODULE, "anc/gen/caption", "M5040G · CAPTION").read(ENDPOINT, "/gen/caption").write(ENDPOINT, r#"{"gen": {"caption": $v}}"#).on_air(),
-        Param::text(MODULE, "anc/gen/text", "M5040G · METADATA (typed; empty = the song)").read(ENDPOINT, "/gen/text").write(ENDPOINT, r#"{"gen": {"text": $v}}"#).on_air(),
-        Param::boolean(MODULE, "anc/gen/art", "M5040G · ART (moving ASCII art)").read(ENDPOINT, "/gen/art").write(ENDPOINT, r#"{"gen": {"art": $v}}"#),
-        Param::boolean(MODULE, "anc/gen/meters", "M5040G · METERS (the main meters' L and R)").read(ENDPOINT, "/gen/meters").write(ENDPOINT, r#"{"gen": {"meters": $v}}"#),
-        Param::boolean(MODULE, "anc/rx/enable", "M5040R · RECEIVE").read(ENDPOINT, "/rx/enable").write(ENDPOINT, r#"{"rx": {"enable": $v}}"#),
-        Param::text(MODULE, "anc/rx/src", "M5040R · SOURCE").read(ENDPOINT, "/rx/src").write(ENDPOINT, r#"{"rx": {"src": $v}}"#),
-        Param::boolean(MODULE, "anc/chat/enable", "M5040T · CHAT ON").read(ENDPOINT, "/chat/enable").write(ENDPOINT, r#"{"chat": {"enable": $v}}"#).on_air(),
-        Param::text(MODULE, "anc/chat/name", "M5040T · MY NAME").read(ENDPOINT, "/chat/name").write(ENDPOINT, r#"{"chat": {"name": $v}}"#),
-        Param::text(MODULE, "anc/chat/line", "M5040T · SAY (a chat line)").read(ENDPOINT, "/chat/line").write(ENDPOINT, r#"{"chat": {"line": $v}}"#).on_air(),
-        Param::boolean(MODULE, "anc/chat/mxl", "M5040T · MXL (each talker's lines as an MXL data flow)").read(ENDPOINT, "/chat/mxl").write(ENDPOINT, r#"{"chat": {"mxl": $v}}"#),
+        Parameter::boolean(MODULE, "anc/gen/enable", "M5040G · SEND").read(ENDPOINT, "/gen/enable").write(ENDPOINT, r#"{"gen": {"enable": $v}}"#).on_air(),
+        Parameter::boolean(MODULE, "anc/gen/meta", "M5040G · META").read(ENDPOINT, "/gen/meta").write(ENDPOINT, r#"{"gen": {"meta": $v}}"#),
+        Parameter::text(MODULE, "anc/gen/caption", "M5040G · CAPTION").read(ENDPOINT, "/gen/caption").write(ENDPOINT, r#"{"gen": {"caption": $v}}"#).on_air(),
+        Parameter::text(MODULE, "anc/gen/text", "M5040G · METADATA (typed; empty = the song)").read(ENDPOINT, "/gen/text").write(ENDPOINT, r#"{"gen": {"text": $v}}"#).on_air(),
+        Parameter::boolean(MODULE, "anc/gen/art", "M5040G · ART (moving ASCII art)").read(ENDPOINT, "/gen/art").write(ENDPOINT, r#"{"gen": {"art": $v}}"#),
+        Parameter::boolean(MODULE, "anc/gen/meters", "M5040G · METERS (the main meters' L and R)").read(ENDPOINT, "/gen/meters").write(ENDPOINT, r#"{"gen": {"meters": $v}}"#),
+        Parameter::boolean(MODULE, "anc/rx/enable", "M5040R · RECEIVE").read(ENDPOINT, "/rx/enable").write(ENDPOINT, r#"{"rx": {"enable": $v}}"#),
+        Parameter::text(MODULE, "anc/rx/src", "M5040R · SOURCE").read(ENDPOINT, "/rx/src").write(ENDPOINT, r#"{"rx": {"src": $v}}"#),
+        Parameter::boolean(MODULE, "anc/chat/enable", "M5040T · CHAT ON").read(ENDPOINT, "/chat/enable").write(ENDPOINT, r#"{"chat": {"enable": $v}}"#).on_air(),
+        Parameter::text(MODULE, "anc/chat/name", "M5040T · MY NAME").read(ENDPOINT, "/chat/name").write(ENDPOINT, r#"{"chat": {"name": $v}}"#),
+        Parameter::text(MODULE, "anc/chat/line", "M5040T · SAY (a chat line)").read(ENDPOINT, "/chat/line").write(ENDPOINT, r#"{"chat": {"line": $v}}"#).on_air(),
+        Parameter::boolean(MODULE, "anc/chat/mxl", "M5040T · MXL (each talker's lines as an MXL data flow)").read(ENDPOINT, "/chat/mxl").write(ENDPOINT, r#"{"chat": {"mxl": $v}}"#),
     ];
     for (id, name) in crate::panels::names() {
-        parameters.push(Param::text(MODULE, format!("anc/panel/{id}/source"), format!("{name} · ANC RECEIVER")).read("/api/anc/panels", format!("/panels/{id}/addr")).write(ENDPOINT, format!(r#"{{"panels": {{"{id}": {{"addr": $v}}}}}}"#)));
+        parameters.push(Parameter::text(MODULE, format!("anc/panel/{id}/source"), format!("{name} · ANC RECEIVER")).read("/api/anc/panels", format!("/panels/{id}/addr")).write(ENDPOINT, format!(r#"{{"panels": {{"{id}": {{"addr": $v}}}}}}"#)));
     }
     parameters
 }

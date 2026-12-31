@@ -24,7 +24,7 @@ use crate::{chat, panels};
 /// Gives the SENDER of a person of the intercom (stn3, pnl1, line2), fixed for this Tap, never 0. Why: their typed and
 /// their spoken lines are of one person.
 pub(crate) fn sender_of(id: &str) -> u32 {
-    wbs_sdp::fnv(&format!("adc40-{}-{id}", wbs_net::host_v4())).max(1)
+    wbs_sdp::fnv(&format!("adc40-{}-{id}", wbs_net::host_ip_version_4())).max(1)
 }
 
 /// Asks another plugin of the Tap for `path`. Null when nobody answers.
@@ -113,7 +113,7 @@ mod tests {
     fn a_line_goes_to_whom_it_is_for() {
         let packet_for = |from: u32, to: &[&str]| {
             let udw = encode_marked(&TimedRecord { sender: from, sequence: 1, time_milliseconds: 1, name: "A".into(), text: "GO".into() }, &Mark { to: to.iter().map(|text| text.to_string()).collect(), spoken: true });
-            vec![AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw }]
+            vec![AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw }]
         };
         let me = sender_of("stn3");
         let ours = |sender: u32| sender == me;

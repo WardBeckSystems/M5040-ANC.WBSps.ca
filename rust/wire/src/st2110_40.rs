@@ -22,9 +22,9 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AncPacket {
     /// The colour-difference channel (else luma).
-    pub c: bool,
+    pub colour_difference: bool,
     pub line: u16,
-    pub hoffset: u16,
+    pub horizontal_offset: u16,
     /// StreamNum, if used (S = 1).
     pub stream: Option<u8>,
     pub did: u8,
@@ -123,9 +123,9 @@ impl BitReader<'_> {
 pub fn payload(extended_sequence_number: u16, field: u8, packets: &[AncPacket]) -> Vec<u8> {
     let mut body = BitWriter::new();
     for packet in packets {
-        body.put(packet.c as u64, 1);
+        body.put(packet.colour_difference as u64, 1);
         body.put(packet.line as u64, 11);
-        body.put(packet.hoffset as u64, 12);
+        body.put(packet.horizontal_offset as u64, 12);
         body.put(packet.stream.is_some() as u64, 1);
         body.put(packet.stream.unwrap_or(0) as u64, 7);
         let data_count = packet.udw.len().min(255) as u8;
@@ -197,9 +197,9 @@ pub fn parse_payload(bytes: &[u8]) -> Option<Payload> {
                 checksum_ok: checksum(&words) & 0x1FF == checksum_word & 0x1FF,
                 parity_errors,
                 packet: AncPacket {
-                    c: colour_difference,
+                    colour_difference,
                     line,
-                    hoffset,
+                    horizontal_offset: hoffset,
                     stream: has_stream.then_some(stream_number),
                     did: did as u8,
                     sdid: sdid as u8,
@@ -531,8 +531,8 @@ mod tests {
     fn payload_round_trip() {
         let timecode = Timecode { hours: 13, minutes: 7, seconds: 42, frames: 29, drop_frame: true };
         let packets = vec![
-            AncPacket { c: false, line: 9, hoffset: 0, stream: None, did: ATC_DID, sdid: ATC_SDID, udw: atc_udw(timecode) },
-            AncPacket { c: false, line: 10, hoffset: 0, stream: Some(3), did: TEXT_DID, sdid: TEXT_SDID, udw: b"hello".to_vec() },
+            AncPacket { colour_difference: false, line: 9, horizontal_offset: 0, stream: None, did: ATC_DID, sdid: ATC_SDID, udw: atc_udw(timecode) },
+            AncPacket { colour_difference: false, line: 10, horizontal_offset: 0, stream: Some(3), did: TEXT_DID, sdid: TEXT_SDID, udw: b"hello".to_vec() },
         ];
         let payload_bytes = payload(0x1234, 0, &packets);
         assert_eq!((payload_bytes.len() - 8) % 4, 0, "each packet ends on a 32-bit boundary");
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn a_flipped_bit_is_caught() {
-        let packets = vec![AncPacket { c: false, line: 11, hoffset: 0, stream: None, did: TEXT_DID, sdid: TEXT_SDID, udw: b"WBS".to_vec() }];
+        let packets = vec![AncPacket { colour_difference: false, line: 11, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: TEXT_SDID, udw: b"WBS".to_vec() }];
         let mut payload_bytes = payload(0, 0, &packets);
         payload_bytes[14] ^= 0x08; // In a user data word.
         let decoded = &parse_payload(&payload_bytes).unwrap().packets[0];
@@ -578,7 +578,7 @@ mod atc_word_tests {
     fn tc100_word_reads_back() {
         let rate = &wbs_generators::ltc::RATES[6];
         // Frame 87 at 100 fps: quad 21, frame 3 in the quad (sub 3).
-        let timecode = wbs_generators::ltc::Tc { h: 13, m: 45, s: 7, f: 87 };
+        let timecode = wbs_generators::ltc::Tc { hours: 13, minutes: 45, seconds: 7, frames: 87 };
         let user_data_words = atc_from_word(&wbs_generators::ltc::word(rate, timecode));
         let read_back = atc_read(&user_data_words).unwrap();
         assert_eq!((read_back.hours, read_back.minutes, read_back.seconds, read_back.frames, atc_sub(&user_data_words)), (13, 45, 7, 21, 3));

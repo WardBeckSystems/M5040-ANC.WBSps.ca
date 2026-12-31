@@ -67,7 +67,7 @@ use wbs_plugin::services;
 use crate::st2110_40::{self, AncPacket, CHAT_SDID, TEXT_DID};
 use wbs_anc_wire::destination::{encode_marked, mark, Mark};
 use wbs_anc_wire::{chat_packets, cut, decode, encode, grain_of, grain_packets, TimedRecord, MAXIMUM_NAME_BYTES};
-use crate::{lock, receiver, DEFAULT_PORT, FPS, PT, TC_NAME};
+use crate::{lock, receiver, DEFAULT_PORT, FPS, PAYLOAD_TYPE, TC_NAME};
 
 /// The Discovery owner name of the room's announcement. Why: Discovery replaces the announcements of one owner as a set.
 const OWNER: &str = "anc-chat";
@@ -104,12 +104,12 @@ const MXL_SCAN: Duration = Duration::from_secs(2);
 /// Why: the SDK makes the flow id from it, the same after each restart.
 fn mxl_key(seat: usize) -> String {
     let who = if seat == 0 { "me".to_string() } else { format!("seat-{}", seat + 1) };
-    format!("adc40:{}:{who}", wbs_net::host_v4())
+    format!("adc40:{}:{who}", wbs_net::host_ip_version_4())
 }
 
 /// Gives 239.40.<host octet 4>.2: the room's group, beside the M5040G's .1. Why: the two streams must not mix.
 pub fn chat_group() -> Ipv4Addr {
-    Ipv4Addr::new(239, 40, wbs_net::host_v4().octets()[3], 2)
+    Ipv4Addr::new(239, 40, wbs_net::host_ip_version_4().octets()[3], 2)
 }
 
 /// Gives the address that the room sends to: the group, or 127.0.0.1 in WBS_DRY_RUN. Why: a test Tap stays off the network.
@@ -119,7 +119,7 @@ pub(crate) fn destination() -> Ipv4Addr {
 
 /// Gives my sender id: a hash of this Tap's address, never 0. Why: the same talker after a restart or a rename.
 pub(crate) fn my_sender() -> u32 {
-    wbs_sdp::fnv(&format!("adc40-{}", wbs_net::host_v4())).max(1)
+    wbs_sdp::fnv(&format!("adc40-{}", wbs_net::host_ip_version_4())).max(1)
 }
 
 /// Gives a sender id as the 8 hexadecimal digits of an address. Why: the face, the API and the transcript show it.
@@ -129,7 +129,7 @@ pub(crate) fn sender_hexadecimal(sender: u32) -> String {
 
 /// Gives UTC milliseconds since 1970 now. Why: the TIME field of my lines.
 fn utc_milliseconds() -> u64 {
-    (wbs_common::now_f64() * 1000.0) as u64
+    (wbs_common::now_seconds() * 1000.0) as u64
 }
 
 /// One line of the transcript: when it was said (the sender's TIME) and its TC100 timecode, when it was heard, the
@@ -327,7 +327,7 @@ impl Room {
     /// Gives the ANC packets of one send: each line that repeats (one send less), else a presence packet when
     /// `presence`. Why: the chat thread sends them in one RTP packet.
     fn frame(&mut self, presence: bool) -> Vec<AncPacket> {
-        let packet_of = |udw: Vec<u8>| AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw };
+        let packet_of = |udw: Vec<u8>| AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw };
         let mut out = Vec::new();
         for (_, udw, left) in self.outbox.iter_mut() {
             out.push(packet_of(udw.clone()));
@@ -533,7 +533,7 @@ fn record(line: &Line) {
     if line.mark.spoken {
         return; // What was said stays in memory only (direct.rs).
     }
-    wbs_log::info("anc-chat", &log_text(line));
+    wbs_log::information("anc-chat", &log_text(line));
     if let Err(error) = append(&transcript_path(), line) {
         wbs_log::warn("anc-chat", &format!("could not write {}: {error}", transcript_path().display()));
     }
@@ -865,7 +865,7 @@ fn mxl_read_in(room: &Mutex<Room>, sdk: &dyn services::MxlSdk) -> Vec<Line> {
     };
     for (seat_index, id, last) in want {
         let result = sdk.data_read(&id, last);
-        let now = wbs_common::now_f64();
+        let now = wbs_common::now_seconds();
         let new = {
             let mut chat_room = lock(room);
             // The seat may have changed while the read ran.
@@ -915,14 +915,14 @@ pub(crate) fn chat_loop() {
     let mut socks: Vec<Option<UdpSocket>> = (0..SEATS).map(|_| None).collect();
     let mut joined = u64::MAX;
     let mut buffer = vec![0u8; 9000];
-    let (mut rtp_sequence, ssrc) = (0u16, wbs_sdp::fnv(&format!("adc40-{}", wbs_net::host_v4())));
+    let (mut rtp_sequence, ssrc) = (0u16, wbs_sdp::fnv(&format!("adc40-{}", wbs_net::host_ip_version_4())));
     let mut last_tick = Instant::now();
     let mut last_presence: Option<Instant> = None;
     let mut last_scan: Option<Instant> = None;
     let mut last_prune: Option<f64> = None;
     loop {
         // Old lines go while the room is off too: the 30 days run all the same.
-        let now = wbs_common::now_f64();
+        let now = wbs_common::now_seconds();
         if prune_due(last_prune, now) {
             last_prune = Some(now);
             remove_old_everywhere(room(), &transcript_path(), now);
@@ -959,7 +959,7 @@ pub(crate) fn chat_loop() {
         for (seat_index, socket) in socks.iter().enumerate() {
             let Some(open_socket) = socket else { continue };
             while let Ok((n, _)) = open_socket.recv_from(&mut buffer) {
-                let now = wbs_common::now_f64();
+                let now = wbs_common::now_seconds();
                 let packets = rtp_packets(&buffer[..n]);
                 if packets.is_empty() {
                     continue;
@@ -991,8 +991,8 @@ pub(crate) fn chat_loop() {
                         out = wbs_anc_wire::out_socket().map_err(|error| lock(room()).error = format!("socket: {error}")).ok();
                     }
                     if let Some(socket) = out.as_ref() {
-                        let timestamp = ((wbs_common::current_tai_ns() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
-                        let mut datagram = st2110_40::rtp_header(true, PT, rtp_sequence, timestamp, ssrc).to_vec();
+                        let timestamp = ((wbs_common::current_tai_nanoseconds() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
+                        let mut datagram = st2110_40::rtp_header(true, PAYLOAD_TYPE, rtp_sequence, timestamp, ssrc).to_vec();
                         datagram.extend_from_slice(&st2110_40::payload(0, 0, &packets));
                         rtp_sequence = rtp_sequence.wrapping_add(1);
                         let result = socket.send_to(&datagram, SocketAddrV4::new(destination(), DEFAULT_PORT));
@@ -1015,14 +1015,14 @@ pub(crate) fn chat_loop() {
 
 /// Gives the room's SDP (ST 2110-40, DID_SDID={0x50,0x02}). Why: Discovery announces it, so that other rooms find it.
 fn chat_sdp(name: &str) -> String {
-    let host = wbs_net::host_v4();
+    let host = wbs_net::host_ip_version_4();
     let group = chat_group();
     let session_id = wbs_sdp::fnv(&format!("chat{group}{DEFAULT_PORT}"));
-    let reference_clock = wbs_net::refclk(services::aoip().ptp_leader());
+    let reference_clock = wbs_net::reference_clock(services::aoip().ptp_leader());
     format!(
         "v=0\r\no=- {session_id} 1 IN IP4 {host}\r\ns={name}\r\ni=Ward-Beck M5040T ANC chat room: chat lines as ST 2110-40 ancillary data (DID 50 / SDID 02)\r\n\
-         c=IN IP4 {group}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PT}\r\nc=IN IP4 {group}/32\r\n\
-         a=source-filter: incl IN IP4 {group} {host}\r\na=rtpmap:{PT} smpte291/90000\r\na=fmtp:{PT} DID_SDID={{0x50,0x02}};exactframerate={FPS}\r\n\
+         c=IN IP4 {group}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PAYLOAD_TYPE}\r\nc=IN IP4 {group}/32\r\n\
+         a=source-filter: incl IN IP4 {group} {host}\r\na=rtpmap:{PAYLOAD_TYPE} smpte291/90000\r\na=fmtp:{PAYLOAD_TYPE} DID_SDID={{0x50,0x02}};exactframerate={FPS}\r\n\
          a=ts-refclk:{reference_clock}\r\na=mediaclk:direct=0\r\n",
     )
 }
@@ -1050,7 +1050,7 @@ pub(crate) fn chat_json() -> Value {
 
 /// Gives the API part of a room (see chat_json). Why: the tests read their own rooms.
 fn chat_json_of(chat_room: &Room) -> Value {
-    let now = wbs_common::now_f64();
+    let now = wbs_common::now_seconds();
     let age = |time: f64| if time > 0.0 { ((now - time) * 10.0).round() / 10.0 } else { -1.0 };
     json!({
         "enable": chat_room.enable, "name": chat_room.name, "line": chat_room.said, "group": chat_group().to_string(), "port": DEFAULT_PORT,

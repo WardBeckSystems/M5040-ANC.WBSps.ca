@@ -133,7 +133,7 @@ impl Cutter {
 
 /// Changes a mono stream to 16 kilohertz with a windowed sinc (a low pass at 7.2 kilohertz). Why: Whisper hears 16 kilohertz, and the
 /// flows are 44.1, 48 or 96 kilohertz.
-pub struct To16k {
+pub struct To16Kilohertz {
     step: f64,
     half: usize,
     cut: f64,
@@ -141,12 +141,12 @@ pub struct To16k {
     position: f64,
 }
 
-impl To16k {
+impl To16Kilohertz {
     /// Makes the converter from `rate` hertz.
-    pub fn new(rate: u32) -> To16k {
+    pub fn new(rate: u32) -> To16Kilohertz {
         let step = rate.max(1) as f64 / RATE as f64;
         let half = (16.0 * step.max(1.0)).ceil() as usize;
-        To16k { step, half, cut: 0.9 / step.max(1.0), history: vec![0.0; half], position: half as f64 }
+        To16Kilohertz { step, half, cut: 0.9 / step.max(1.0), history: vec![0.0; half], position: half as f64 }
     }
     /// Takes a block and gives what it makes at 16 kilohertz.
     pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
@@ -219,7 +219,7 @@ mod tests {
     fn a_tone_keeps_its_level_and_count_at_16_khz() {
         for rate in [44_100u32, 48_000, 96_000, 16_000] {
             let input: Vec<f32> = (0..rate).map(|sample_index| (sample_index as f64 * 1000.0 * std::f64::consts::TAU / rate as f64).sin() as f32 * 0.5).collect();
-            let mut converter = To16k::new(rate);
+            let mut converter = To16Kilohertz::new(rate);
             let output: Vec<f32> = input.chunks(480).flat_map(|block| converter.push(block)).collect();
             assert!((output.len() as i64 - 16_000).abs() < 40, "{rate}: {}", output.len());
             let rms = (output[2000..14000].iter().map(|sample| sample * sample).sum::<f32>() / 12000.0).sqrt();

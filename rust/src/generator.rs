@@ -12,7 +12,7 @@ use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket, Rate};
 use wbs_anc_wire::{caption_burst, out_socket};
-use crate::{art, default_group, lock, DEFAULT_PORT, FPS, OWNER, PT, TC_NAME};
+use crate::{art, default_group, lock, DEFAULT_PORT, FPS, OWNER, PAYLOAD_TYPE, TC_NAME};
 
 /// The settings and the live state of the generator.
 ///
@@ -84,7 +84,7 @@ fn wbs_sdp_host() -> String {
 /// Why: Discovery announces this SDP over SAP, so that receivers on the network can find and join the stream.
 pub fn generator_sdp() -> String {
     let generator = lock(generator_state());
-    let host = wbs_net::host_v4();
+    let host = wbs_net::host_ip_version_4();
     let mut ids = Vec::new();
     if generator.tc {
         ids.push("DID_SDID={0x60,0x60}");
@@ -101,11 +101,11 @@ pub fn generator_sdp() -> String {
     }
     fmtp.push_str(&format!("exactframerate={FPS}"));
     let session_id = wbs_sdp::fnv(&format!("{}{}", generator.group, generator.port));
-    let reference_clock = wbs_net::refclk(services::aoip().ptp_leader());
+    let reference_clock = wbs_net::reference_clock(services::aoip().ptp_leader());
     format!(
         "v=0\r\no=- {session_id} 1 IN IP4 {host}\r\ns={name}\r\ni=Ward-Beck M5040G ANC generator: {TC_NAME} timecode (the TCG's), CEA-608 captions, the song as metadata (SMPTE ST 2110-40)\r\n\
-         c=IN IP4 {grp}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {port} RTP/AVP {PT}\r\nc=IN IP4 {grp}/32\r\n\
-         a=source-filter: incl IN IP4 {grp} {host}\r\na=rtpmap:{PT} smpte291/90000\r\na=fmtp:{PT} {fmtp}\r\n\
+         c=IN IP4 {grp}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {port} RTP/AVP {PAYLOAD_TYPE}\r\nc=IN IP4 {grp}/32\r\n\
+         a=source-filter: incl IN IP4 {grp} {host}\r\na=rtpmap:{PAYLOAD_TYPE} smpte291/90000\r\na=fmtp:{PAYLOAD_TYPE} {fmtp}\r\n\
          a=ts-refclk:{reference_clock}\r\na=mediaclk:direct=0\r\n",
         name = generator.name,
         grp = generator.group,
@@ -173,7 +173,7 @@ pub(crate) fn song_loop() {
 pub(crate) fn generator_loop() {
     let mut socket: Option<UdpSocket> = None;
     let (mut rtp_sequence, mut extended_sequence_number) = (0u16, 0u16);
-    let ssrc = wbs_sdp::fnv(&format!("adg40-{}", wbs_net::host_v4()));
+    let ssrc = wbs_sdp::fnv(&format!("adg40-{}", wbs_net::host_ip_version_4()));
     let mut cdp_sequence = 0u16;
     let mut caps = Captions { queue: Default::default(), last: None };
     let mut last_frame: Option<u64> = None;
@@ -187,7 +187,7 @@ pub(crate) fn generator_loop() {
             continue;
         }
         // The next TC100 frame on the TAI clock.
-        let tai = wbs_common::current_tai_ns() as u128;
+        let tai = wbs_common::current_tai_nanoseconds() as u128;
         let frame = (tai * FPS as u128 / 1_000_000_000) as u64;
         if last_frame == Some(frame) {
             let next_nanoseconds = (frame as u128 + 1) * 1_000_000_000 / FPS as u128;
@@ -212,13 +212,13 @@ pub(crate) fn generator_loop() {
         };
         let destination: Ipv4Addr = if wbs_common::dry_run() { Ipv4Addr::LOCALHOST } else { group.parse().unwrap_or(default_group()) };
         // TC100 UTC: the frame of the UTC day, as the TCG's generator counts it (the same TAI clock, less TAI - UTC).
-        let utc_nanoseconds = tai.saturating_sub(wbs_common::TAI_OFFSET_SEC as u128 * 1_000_000_000);
+        let utc_nanoseconds = tai.saturating_sub(wbs_common::TAI_OFFSET_SECONDS as u128 * 1_000_000_000);
         let frames_today = ((utc_nanoseconds % (86_400u128 * 1_000_000_000)) * FPS as u128 / 1_000_000_000) as u64;
         let tc = tc100(frames_today);
         let mut packets = Vec::new();
         if tc_on {
             let word = wbs_generators::ltc::word(&wbs_generators::ltc::RATES[6], tc);
-            packets.push(AncPacket { c: false, line: 9, hoffset: 0, stream: None, did: st2110_40::ATC_DID, sdid: st2110_40::ATC_SDID, udw: st2110_40::atc_from_word(&word) });
+            packets.push(AncPacket { colour_difference: false, line: 9, horizontal_offset: 0, stream: None, did: st2110_40::ATC_DID, sdid: st2110_40::ATC_SDID, udw: st2110_40::atc_from_word(&word) });
         }
         // Captions on each fourth frame: a 25 fps CDP (CEA-708 has no 100 fps).
         if cc_on && frame.is_multiple_of(4) {
@@ -230,7 +230,7 @@ pub(crate) fn generator_loop() {
                 lock(generator_state()).cap_now = row;
             }
             let pair = caps.queue.pop_front().unwrap_or([0, 0]);
-            packets.push(AncPacket { c: false, line: 10, hoffset: 0, stream: None, did: st2110_40::CDP_DID, sdid: st2110_40::CDP_SDID, udw: st2110_40::cdp(cdp_rate, cdp_sequence, pair) });
+            packets.push(AncPacket { colour_difference: false, line: 10, horizontal_offset: 0, stream: None, did: st2110_40::CDP_DID, sdid: st2110_40::CDP_SDID, udw: st2110_40::cdp(cdp_rate, cdp_sequence, pair) });
             cdp_sequence = cdp_sequence.wrapping_add(1);
         }
         let song = if meters_on { art::frame(art::METERS, frame / 12, main_lr()) } else if art_on { art::frame(art::DANCE, frame / 12 + 7, None) } else { song };
@@ -243,10 +243,10 @@ pub(crate) fn generator_loop() {
             while !bytes.is_empty() && std::str::from_utf8(&bytes).is_err() {
                 bytes.pop();
             }
-            packets.push(AncPacket { c: false, line: 11, hoffset: 0, stream: None, did: st2110_40::TEXT_DID, sdid: st2110_40::TEXT_SDID, udw: bytes });
+            packets.push(AncPacket { colour_difference: false, line: 11, horizontal_offset: 0, stream: None, did: st2110_40::TEXT_DID, sdid: st2110_40::TEXT_SDID, udw: bytes });
         }
         let timestamp = ((frame as u128 * 90_000 / FPS as u128) & 0xFFFF_FFFF) as u32;
-        let mut packet = st2110_40::rtp_header(true, PT, rtp_sequence, timestamp, ssrc).to_vec();
+        let mut packet = st2110_40::rtp_header(true, PAYLOAD_TYPE, rtp_sequence, timestamp, ssrc).to_vec();
         packet.extend_from_slice(&st2110_40::payload(extended_sequence_number, 0, &packets));
         rtp_sequence = rtp_sequence.wrapping_add(1);
         if rtp_sequence == 0 {

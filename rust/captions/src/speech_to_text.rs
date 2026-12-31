@@ -49,7 +49,7 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
             ear = None;
         }
         if ear.is_some() && held.is_none() && rested(last_phrase, Instant::now()) {
-            wbs_log::info("captions", &format!("whisper-{} is let go: no speech", model.name()));
+            wbs_log::information("captions", &format!("whisper-{} is let go: no speech", model.name()));
             ear = None;
         }
         if retry.is_some_and(|failed_at| failed_at.elapsed() < Duration::from_secs(20)) {
@@ -87,7 +87,7 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
                 set(State::Loading);
                 match Ear::load(&model.directory(), &language) {
                     Ok(loaded_ear) => {
-                        wbs_log::info("captions", &format!("whisper-{} is loaded", model.name()));
+                        wbs_log::information("captions", &format!("whisper-{} is loaded", model.name()));
                         lock(state()).anc_error.clear();
                         ear = Some((key, loaded_ear));
                         (retry, last_phrase) = (None, Instant::now());
@@ -130,7 +130,7 @@ pub(crate) fn run(phrase_receiver: Receiver<Job>) {
         if GENERATION.load(Ordering::Acquire) != generation {
             continue; // Another input or model since.
         }
-        let now = wbs_common::now_f64();
+        let now = wbs_common::now_seconds();
         let mut captioner = lock(state());
         match text {
             Ok(text_heard) if !text_heard.is_empty() => {

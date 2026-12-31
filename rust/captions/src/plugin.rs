@@ -1,7 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! Plugs the M5040C into the Tap: /api/captions, the device, the parameters and the signal path of its audio.
 
-use wbs_plugin::reply::loads_obj;
+use wbs_plugin::reply::loads_object;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 /// The M5040C plugin. Why: the Tap host routes /api/captions to it.
@@ -21,7 +21,7 @@ impl Plugin for CaptionsPlugin {
     }
     /// Answers POST /api/captions.
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
-        (path == "/api/captions").then(|| loads_obj(body).and_then(|fields| crate::post(&fields)).map(|reply| json_reply(&reply)))
+        (path == "/api/captions").then(|| loads_object(body).and_then(|fields| crate::post(&fields)).map(|reply| json_reply(&reply)))
     }
 }
 
@@ -51,14 +51,14 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
 }
 
 /// Gives the parameters for the registry: captions/…. Why: IS-12, the API (Application Programming Interface) card and LOGIC read and set them.
-pub fn params() -> Vec<wbs_plugin::params::Param> {
-    use wbs_plugin::params::Param;
+pub fn params() -> Vec<wbs_plugin::params::Parameter> {
+    use wbs_plugin::params::Parameter;
     const MODULE: &str = "captions";
     const ENDPOINT: &str = "/api/captions";
     vec![
-        Param::boolean(MODULE, "captions/enable", "M5040C · CAPTION").read(ENDPOINT, "/enable").write(ENDPOINT, r#"{"enable": $v}"#),
-        Param::boolean(MODULE, "captions/send", "M5040C · SEND").read(ENDPOINT, "/send").write(ENDPOINT, r#"{"send": $v}"#).on_air(),
-        Param::text(MODULE, "captions/src", "M5040C · INPUT").read(ENDPOINT, "/src").write(ENDPOINT, r#"{"src": $v}"#),
+        Parameter::boolean(MODULE, "captions/enable", "M5040C · CAPTION").read(ENDPOINT, "/enable").write(ENDPOINT, r#"{"enable": $v}"#),
+        Parameter::boolean(MODULE, "captions/send", "M5040C · SEND").read(ENDPOINT, "/send").write(ENDPOINT, r#"{"send": $v}"#).on_air(),
+        Parameter::text(MODULE, "captions/src", "M5040C · INPUT").read(ENDPOINT, "/src").write(ENDPOINT, r#"{"src": $v}"#),
     ]
 }
 

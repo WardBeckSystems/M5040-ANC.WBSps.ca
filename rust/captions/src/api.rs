@@ -21,7 +21,7 @@ fn time_of_day(at: f64) -> String {
 pub fn status() -> Value {
     let mxl = services::mxl_sdk().sdk_loaded();
     let mut captioner = lock(state());
-    captioner.purge(wbs_common::now_f64());
+    captioner.purge(wbs_common::now_seconds());
     serde_json::to_value(reply(&captioner, mxl)).unwrap_or(Value::Null)
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn reply(captioner: &CaptionerState, mxl: bool) -> types::Captions {
     let to_milliseconds = |value: f64| (value * 1000.0).round() / 1000.0;
     types::Captions {
         id: "ACC-40".into(),
-        now_milliseconds: (wbs_common::now_f64() * 1000.0).round(),
+        now_milliseconds: (wbs_common::now_seconds() * 1000.0).round(),
         enable: captioner.enable,
         send: captioner.send,
         source: captioner.source.clone(),

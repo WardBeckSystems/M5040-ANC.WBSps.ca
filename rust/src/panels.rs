@@ -36,7 +36,7 @@ use wbs_plugin::services;
 
 use crate::chat::{self, hear_all, rtp_packets, seat_json, seat_load, seat_post, seat_socket, Line, Seat, MXL, OWN, REPEATS, TICK};
 use crate::st2110_40::{self, AncPacket, CHAT_SDID, TEXT_DID};
-use crate::{direct, lock, receiver, DEFAULT_PORT, PT};
+use crate::{direct, lock, receiver, DEFAULT_PORT, PAYLOAD_TYPE};
 
 /// The turrets, and the panels. Why: the intercom has eight of each.
 const EACH: usize = 8;
@@ -206,7 +206,7 @@ static OUTBOX: Mutex<Vec<Out>> = Mutex::new(Vec::new());
 
 /// Gives GET /api/anc/panels: each receiver, short; or one (`one` = its id) with its history and group, or the log of them all (`one` = all). Why: the route.
 pub(crate) fn json(one: &str) -> Result<Value, String> {
-    let now = wbs_common::now_f64();
+    let now = wbs_common::now_seconds();
     if one == "all" {
         return Ok(log_json());
     }
@@ -337,7 +337,7 @@ fn read_mxl() {
     let want: Vec<(usize, String, u64)> = lock(panels()).iter().enumerate().filter_map(|(panel_index, panel)| panel.seat.mxl_id().map(|flow_id| (panel_index, flow_id.to_string(), panel.seat.mxl_last))).collect();
     for (panel_index, flow, last) in want {
         let result = services::mxl_sdk().data_read(&flow, last);
-        let now = wbs_common::now_f64();
+        let now = wbs_common::now_seconds();
         let mut all_panels = lock(panels());
         let panel = &mut all_panels[panel_index];
         if panel.seat.mxl_id() != Some(flow.as_str()) {
@@ -400,9 +400,9 @@ fn send(socket: &mut Option<UdpSocket>, sequence: &mut u16, ssrc: u32) {
     }
     let Some(open_socket) = socket.as_ref() else { return };
     for (to, udw) in due {
-        let packet = AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw };
-        let timestamp = ((wbs_common::current_tai_ns() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
-        let mut datagram = st2110_40::rtp_header(true, PT, *sequence, timestamp, ssrc).to_vec();
+        let packet = AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw };
+        let timestamp = ((wbs_common::current_tai_nanoseconds() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
+        let mut datagram = st2110_40::rtp_header(true, PAYLOAD_TYPE, *sequence, timestamp, ssrc).to_vec();
         datagram.extend_from_slice(&st2110_40::payload(0, 0, &[packet]));
         *sequence = sequence.wrapping_add(1);
         if let Err(error) = open_socket.send_to(&datagram, to) {
@@ -418,7 +418,7 @@ pub(crate) fn panels_loop() {
     let mut retry: Option<Instant> = None;
     let mut tick = Instant::now();
     let mut buffer = vec![0u8; 9000];
-    let (mut out, mut sequence, ssrc) = (None, 0u16, wbs_sdp::fnv(&format!("adc40-panels-{}", wbs_net::host_v4())));
+    let (mut out, mut sequence, ssrc) = (None, 0u16, wbs_sdp::fnv(&format!("adc40-panels-{}", wbs_net::host_ip_version_4())));
     loop {
         let generation = GENERATION.load(Ordering::Relaxed);
         if generation != joined || retry.is_some_and(|tried| tried.elapsed() >= RETRY) {
@@ -427,7 +427,7 @@ pub(crate) fn panels_loop() {
         }
         for (to, socket) in &socks {
             while let Ok((n, from)) = socket.recv_from(&mut buffer) {
-                take(&mut lock(panels()), *to, &buffer[..n], &from.to_string(), wbs_common::now_f64());
+                take(&mut lock(panels()), *to, &buffer[..n], &from.to_string(), wbs_common::now_seconds());
             }
         }
         if tick.elapsed() >= TICK {
@@ -448,8 +448,8 @@ mod tests {
 
     /// Gives a datagram with one ANC packet (DID 0x50). Why: the tests feed the receivers.
     fn rtp(sdid: u8, udw: Vec<u8>) -> Vec<u8> {
-        let mut datagram = st2110_40::rtp_header(true, PT, 1, 0, 1).to_vec();
-        datagram.extend_from_slice(&st2110_40::payload(0, 0, &[AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid, udw }]));
+        let mut datagram = st2110_40::rtp_header(true, PAYLOAD_TYPE, 1, 0, 1).to_vec();
+        datagram.extend_from_slice(&st2110_40::payload(0, 0, &[AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid, udw }]));
         datagram
     }
     fn said(name: &str, sequence: u32, text: &str) -> Vec<u8> {

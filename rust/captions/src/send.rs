@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use wbs_anc_wire::queue::Queue;
 use wbs_anc_wire::st2110_40 as anc;
-use wbs_anc_wire::{decode, grain_of, grain_packets, out_socket, TimedRecord, DEFAULT_PORT, FPS, PT};
+use wbs_anc_wire::{decode, grain_of, grain_packets, out_socket, TimedRecord, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
 use wbs_plugin::services;
 use wbs_rackio::lock;
 
@@ -30,7 +30,7 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 
 /// Gives 239.40.<host octet 4>.3: beside the M5040G's .1 and the M5040T's .2.
 pub(crate) fn group() -> Ipv4Addr {
-    Ipv4Addr::new(239, 40, wbs_net::host_v4().octets()[3], 3)
+    Ipv4Addr::new(239, 40, wbs_net::host_ip_version_4().octets()[3], 3)
 }
 /// Gives where it sends: the group, or this machine in WBS_DRY_RUN.
 fn destination() -> Ipv4Addr {
@@ -42,7 +42,7 @@ pub(crate) fn destination_text() -> String {
 }
 /// Gives the captioner's sender id, the same after a restart.
 pub(crate) fn sender() -> u32 {
-    wbs_sdp::fnv(&format!("acc40-{}", wbs_net::host_v4())).max(1)
+    wbs_sdp::fnv(&format!("acc40-{}", wbs_net::host_ip_version_4())).max(1)
 }
 
 /// Gives the record of a row.
@@ -67,7 +67,7 @@ fn hear(captioner: &mut crate::CaptionerState, grain: &[u8], me: u32, now: f64) 
 
 /// The loop: sends what waits, and reads the MXL flow back.
 pub(crate) fn run() {
-    let key = format!("acc40:{}", wbs_net::host_v4());
+    let key = format!("acc40:{}", wbs_net::host_ip_version_4());
     let ssrc = sender();
     let me = sender();
     let (mut rtp_sequence, mut tick_count) = (0u16, 0u64);
@@ -109,8 +109,8 @@ pub(crate) fn run() {
                     socket = out_socket().map_err(|error| lock(state()).anc_error = format!("socket: {error}")).ok();
                 }
                 if let Some(open_socket) = &socket {
-                    let timestamp = ((wbs_common::current_tai_ns() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
-                    let mut packet = anc::rtp_header(true, PT, rtp_sequence, timestamp, ssrc).to_vec();
+                    let timestamp = ((wbs_common::current_tai_nanoseconds() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
+                    let mut packet = anc::rtp_header(true, PAYLOAD_TYPE, rtp_sequence, timestamp, ssrc).to_vec();
                     packet.extend_from_slice(&anc::payload(0, 0, &packets));
                     rtp_sequence = rtp_sequence.wrapping_add(1);
                     match open_socket.send_to(&packet, SocketAddrV4::new(destination(), DEFAULT_PORT)) {
@@ -126,7 +126,7 @@ pub(crate) fn run() {
             if !flow.is_empty() && (waits || last == 0) {
                 if let Ok((at, grains)) = services::mxl_sdk().data_read(&flow, last) {
                     last = at;
-                    let now = wbs_common::now_f64();
+                    let now = wbs_common::now_seconds();
                     let mut captioner = lock(state());
                     grains.iter().for_each(|grain| hear(&mut captioner, grain, me, now));
                 }
@@ -137,13 +137,13 @@ pub(crate) fn run() {
 
 /// Gives the SDP (Session Description Protocol) of the caption stream (ST 2110-40).
 fn sdp() -> String {
-    let (host, group_address) = (wbs_net::host_v4(), group());
+    let (host, group_address) = (wbs_net::host_ip_version_4(), group());
     let session_id = wbs_sdp::fnv(&format!("captions{group_address}{DEFAULT_PORT}"));
-    let reference_clock = wbs_net::refclk(services::aoip().ptp_leader());
+    let reference_clock = wbs_net::reference_clock(services::aoip().ptp_leader());
     format!(
         "v=0\r\no=- {session_id} 1 IN IP4 {host}\r\ns={name}\r\ni=Ward-Beck M5040C closed captions: speech to text as timed ST 2110-40 ancillary data and CEA-608\r\n\
-         c=IN IP4 {group_address}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PT}\r\nc=IN IP4 {group_address}/32\r\n\
-         a=source-filter: incl IN IP4 {group_address} {host}\r\na=rtpmap:{PT} smpte291/90000\r\na=fmtp:{PT} DID_SDID={{0x61,0x01}};DID_SDID={{0x50,0x02}};exactframerate={FPS}\r\n\
+         c=IN IP4 {group_address}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PAYLOAD_TYPE}\r\nc=IN IP4 {group_address}/32\r\n\
+         a=source-filter: incl IN IP4 {group_address} {host}\r\na=rtpmap:{PAYLOAD_TYPE} smpte291/90000\r\na=fmtp:{PAYLOAD_TYPE} DID_SDID={{0x61,0x01}};DID_SDID={{0x50,0x02}};exactframerate={FPS}\r\n\
          a=ts-refclk:{reference_clock}\r\na=mediaclk:direct=0\r\n",
         name = title(),
     )

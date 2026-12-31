@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket};
-use crate::{lock, receiver, DEFAULT_PORT, FPS, PT};
+use crate::{lock, receiver, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
 use wbs_anc_wire::scte104::{self, Message, Operation, Segmentation, SpliceInsert, SpliceType, Timestamp};
 
 /// The Discovery owner name of the generator's announcement. Why: Discovery replaces the announcements of one owner as a set.
@@ -54,7 +54,7 @@ const LONGEST_UPID: usize = 200;
 
 /// Gives 239.40.<host octet 4>.3: the group of the SCTE stream (the generator is .1 and the chat room .2).
 pub fn scte_group() -> Ipv4Addr {
-    Ipv4Addr::new(239, 40, wbs_net::host_v4().octets()[3], 3)
+    Ipv4Addr::new(239, 40, wbs_net::host_ip_version_4().octets()[3], 3)
 }
 
 /// The verdict of one judgement. Why: the face colours each log line by it.
@@ -390,7 +390,7 @@ pub(crate) fn generator_state() -> &'static Mutex<Generator> {
             heartbeat: false,
             automation_system_index: 0,
             message_number: 0,
-            next_event_identifier: (wbs_common::now_f64() as u64 % 1_000_000) as u32 * 10,
+            next_event_identifier: (wbs_common::now_seconds() as u64 % 1_000_000) as u32 * 10,
             last_event_identifier: 0,
             pending: VecDeque::new(),
             sent: 0,
@@ -404,7 +404,7 @@ pub(crate) fn generator_state() -> &'static Mutex<Generator> {
 
 impl Generator {
     fn note(&mut self, text: String) {
-        self.log.push_front(format!("{} {text}", crate::tc_of(((wbs_common::now_f64() % 86_400.0) * FPS as f64) as u64, st2110_40::Rate { numerator: 100, denominator: 1 })));
+        self.log.push_front(format!("{} {text}", crate::tc_of(((wbs_common::now_seconds() % 86_400.0) * FPS as f64) as u64, st2110_40::Rate { numerator: 100, denominator: 1 })));
         self.log.truncate(KEEP);
     }
 
@@ -638,7 +638,7 @@ pub(crate) fn receiver_state() -> &'static Mutex<Receiver> {
 /// Gives the receiver's part of GET /api/scte. Why: the M5041R face draws from it.
 pub(crate) fn receiver_json() -> Value {
     let receiver = lock(receiver_state());
-    let now = wbs_common::now_f64();
+    let now = wbs_common::now_seconds();
     let break_state = receiver.judge.break_state(now).map(|(event, ran, expected)| json!({"event_identifier": event, "seconds_run": ran.max(0.0), "seconds_expected": expected}));
     json!({
         "enable": receiver.enable,
@@ -697,7 +697,7 @@ impl Receiver {
     /// Takes one datagram. Why: the loop calls it for each.
     fn take(&mut self, datagram: &[u8], now: f64) {
         let Some((_, payload_type, sequence, _, _, body)) = st2110_40::parse_rtp(datagram) else { return };
-        if payload_type != PT {
+        if payload_type != PAYLOAD_TYPE {
             return;
         }
         self.packets += 1;
@@ -727,14 +727,14 @@ impl Receiver {
 
 /// Gives the generator's SDP (ST 2110-40, DID_SDID={0x41,0x07}). Why: Discovery announces it, so that a splicer or this receiver finds the stream.
 fn scte_sdp() -> String {
-    let host = wbs_net::host_v4();
+    let host = wbs_net::host_ip_version_4();
     let group = scte_group();
     let session_id = wbs_sdp::fnv(&format!("scte{group}{DEFAULT_PORT}"));
-    let reference_clock = wbs_net::refclk(services::aoip().ptp_leader());
+    let reference_clock = wbs_net::reference_clock(services::aoip().ptp_leader());
     format!(
         "v=0\r\no=- {session_id} 1 IN IP4 {host}\r\ns=SCTE TRIGGERS\r\ni=Ward-Beck M5041 SCTE 104 triggers as ST 2110-40 ancillary data (DID 41 / SDID 07)\r\n\
-         c=IN IP4 {group}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PT}\r\nc=IN IP4 {group}/32\r\n\
-         a=source-filter: incl IN IP4 {group} {host}\r\na=rtpmap:{PT} smpte291/90000\r\na=fmtp:{PT} DID_SDID={{0x41,0x07}};exactframerate=25\r\n\
+         c=IN IP4 {group}/32\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\nm=video {DEFAULT_PORT} RTP/AVP {PAYLOAD_TYPE}\r\nc=IN IP4 {group}/32\r\n\
+         a=source-filter: incl IN IP4 {group} {host}\r\na=rtpmap:{PAYLOAD_TYPE} smpte291/90000\r\na=fmtp:{PAYLOAD_TYPE} DID_SDID={{0x41,0x07}};exactframerate=25\r\n\
          a=ts-refclk:{reference_clock}\r\na=mediaclk:direct=0\r\n",
     )
 }
@@ -756,7 +756,7 @@ pub(crate) fn scte_loop() {
     let mut input: Option<UdpSocket> = None;
     let mut joined = u64::MAX;
     let mut buffer = vec![0u8; 9000];
-    let (mut rtp_sequence, ssrc) = (0u16, wbs_sdp::fnv(&format!("m5041-{}", wbs_net::host_v4())));
+    let (mut rtp_sequence, ssrc) = (0u16, wbs_sdp::fnv(&format!("m5041-{}", wbs_net::host_ip_version_4())));
     let mut last_stream = Instant::now();
     let mut last_second = Instant::now();
     loop {
@@ -783,13 +783,13 @@ pub(crate) fn scte_loop() {
         }
         if let Some(socket) = input.as_ref() {
             while let Ok((count, _)) = socket.recv_from(&mut buffer) {
-                lock(receiver_state()).take(&buffer[..count], wbs_common::now_f64());
+                lock(receiver_state()).take(&buffer[..count], wbs_common::now_seconds());
             }
         }
         if last_second.elapsed() >= Duration::from_secs(1) {
             last_second = Instant::now();
             let mut receiver = lock(receiver_state());
-            if let Some(event) = receiver.judge.tick(wbs_common::now_f64()) {
+            if let Some(event) = receiver.judge.tick(wbs_common::now_seconds()) {
                 receiver.keep(event);
             }
         }
@@ -820,9 +820,9 @@ pub(crate) fn scte_loop() {
                 out = wbs_anc_wire::out_socket().map_err(|error| lock(generator_state()).error = format!("socket: {error}")).ok();
             }
             if let Some(socket) = out.as_ref() {
-                let packets: Vec<AncPacket> = due.into_iter().map(|udw| AncPacket { c: false, line: LINE, hoffset: 0, stream: None, did: scte104::DID, sdid: scte104::SDID, udw }).collect();
-                let timestamp = ((wbs_common::current_tai_ns() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
-                let mut datagram = st2110_40::rtp_header(true, PT, rtp_sequence, timestamp, ssrc).to_vec();
+                let packets: Vec<AncPacket> = due.into_iter().map(|udw| AncPacket { colour_difference: false, line: LINE, horizontal_offset: 0, stream: None, did: scte104::DID, sdid: scte104::SDID, udw }).collect();
+                let timestamp = ((wbs_common::current_tai_nanoseconds() as u128 * 90_000 / 1_000_000_000) & 0xFFFF_FFFF) as u32;
+                let mut datagram = st2110_40::rtp_header(true, PAYLOAD_TYPE, rtp_sequence, timestamp, ssrc).to_vec();
                 datagram.extend_from_slice(&st2110_40::payload(0, 0, &packets));
                 rtp_sequence = rtp_sequence.wrapping_add(1);
                 let result = socket.send_to(&datagram, SocketAddrV4::new(scte_group(), DEFAULT_PORT));

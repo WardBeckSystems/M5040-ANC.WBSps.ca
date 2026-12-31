@@ -66,7 +66,7 @@ mod store;
 pub use chat::chat_group;
 /// The wire format (crate wbs-anc-wire). Why: the M5040C (crate wbs-captions) writes the same packets.
 pub use wbs_anc_wire::{st2110_40, DEFAULT_PORT, FPS};
-use wbs_anc_wire::PT;
+use wbs_anc_wire::PAYLOAD_TYPE;
 pub use generator::{generator_sdp, tc100};
 pub use plugin::plug;
 pub use scte::{post as scte_post, scte_group, status as scte_status, would_start as scte_would_start};
@@ -95,7 +95,7 @@ fn lock<Guarded>(mutex: &Mutex<Guarded>) -> MutexGuard<'_, Guarded> {
 ///
 /// Why: the generator and the receiver need a default group that does not collide with other Taps.
 pub fn default_group() -> Ipv4Addr {
-    Ipv4Addr::new(239, 40, wbs_net::host_v4().octets()[3], 1)
+    Ipv4Addr::new(239, 40, wbs_net::host_ip_version_4().octets()[3], 1)
 }
 
 /// Gives the timecode of a frame count since UTC midnight, at rate `r`. Drop-frame counting applies at 29.97 / 59.94.

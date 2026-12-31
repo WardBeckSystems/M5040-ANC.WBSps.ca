@@ -58,7 +58,7 @@ fn a_long_line_is_cut_to_255_bytes_on_a_character() {
     let record_bytes = encode(&TimedRecord { name: "N".repeat(80), ..bob(1, &long) });
     assert!(record_bytes.len() <= 255, "{} bytes", record_bytes.len());
     // Through the ANC packet and back: ST 291 carries all 255 bytes.
-    let payload = st2110_40::payload(0, 0, &[AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&TimedRecord { text: long, ..bob(7, "") }) }]);
+    let payload = st2110_40::payload(0, 0, &[AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&TimedRecord { text: long, ..bob(7, "") }) }]);
     let back = st2110_40::parse_payload(&payload).unwrap();
     assert!(back.packets[0].checksum_ok);
     let record = decode(&back.packets[0].packet.udw).unwrap();
@@ -326,7 +326,7 @@ fn a_grain_is_the_payload_from_its_length_field() {
     assert_eq!(back.len(), 1);
     assert_eq!(decode(&back[0].udw).unwrap().text, "ROLL VT");
     // Another ANC packet in the grain (the M5040G's metadata, 50 / 01) is not a chat line.
-    let other = AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: 0x01, udw: b"SONG".to_vec() };
+    let other = AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: 0x01, udw: b"SONG".to_vec() };
     assert_eq!(grain_packets(&grain_of(&[other, packets[0].clone()])).len(), 1);
 }
 
@@ -425,7 +425,7 @@ fn a_line_sent_on_loopback_is_heard_on_a_seat() {
     let receive_socket = receiver::in_socket(Ipv4Addr::LOCALHOST, port).unwrap();
     let mut chat_room = Room::new("ME".into());
     chat_room.say("TAKE TWO");
-    let mut datagram = st2110_40::rtp_header(true, PT, 1, 0, 1).to_vec();
+    let mut datagram = st2110_40::rtp_header(true, PAYLOAD_TYPE, 1, 0, 1).to_vec();
     datagram.extend_from_slice(&st2110_40::payload(0, 0, &chat_room.frame(true)));
     let transmit_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     transmit_socket.send_to(&datagram, (Ipv4Addr::LOCALHOST, port)).unwrap();
@@ -440,5 +440,5 @@ fn a_line_sent_on_loopback_is_heard_on_a_seat() {
     assert_eq!(heard.len(), 1, "the repeat is dropped");
     assert_eq!((heard[0].name.as_str(), heard[0].text.as_str(), heard[0].seat), ("ME", "TAKE TWO", 1));
     assert_eq!((heard[0].sender, heard[0].sequence), (chat_room.sender, chat_room.last_sequence), "the sender and the sequence came as fields");
-    assert!((heard[0].at - wbs_common::now_f64()).abs() < 5.0, "stamped when it was said");
+    assert!((heard[0].at - wbs_common::now_seconds()).abs() < 5.0, "stamped when it was said");
 }

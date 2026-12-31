@@ -4,7 +4,7 @@ use wbs_anc_wire::{decode, encode, st2110_40::*, TimedRecord};
 
 fn main() {
     let line = TimedRecord { sender: 1, sequence: 1, time_milliseconds: 0, name: "STUDIO".into(), text: "STAND BY".into() };
-    let packet = AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&line) };
+    let packet = AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: TEXT_DID, sdid: CHAT_SDID, udw: encode(&line) };
     // These bytes go after the RTP (Real-time Transport Protocol) header (st2110_40::rtp_header).
     let bytes = payload(0, 0, &[packet]);
     let back = parse_payload(&bytes).expect("a whole payload");

@@ -28,7 +28,7 @@ pub const DEFAULT_PORT: u16 = 5040;
 /// TC100: 100 frames a second. Why: this is the TCG's (Timecode Generator's) house rate, and the generator sends one packet each frame.
 pub const FPS: u64 = 100;
 /// The RTP (Real-time Transport Protocol) payload type of the packets. Why: the SDP (Session Description Protocol) and each RTP header must give the same type.
-pub const PT: u8 = 100;
+pub const PAYLOAD_TYPE: u8 = 100;
 /// The most bytes of a name in a packet. Why: the text must keep most of the 255 bytes.
 pub const MAXIMUM_NAME_BYTES: usize = 32;
 /// The most bytes of a whole UDW (User Data Words; ST 291 Data_Count is 8 bits).
@@ -171,7 +171,7 @@ pub fn out_socket() -> std::io::Result<UdpSocket> {
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_multicast_ttl_v4(std::env::var("WBS_AES67_TTL").ok().and_then(|value| value.trim().parse().ok()).unwrap_or(16))?;
     socket.set_multicast_loop_v4(true)?;
-    let host = wbs_net::host_v4();
+    let host = wbs_net::host_ip_version_4();
     if !host.is_loopback() {
         let _ = socket.set_multicast_if_v4(&host);
     }

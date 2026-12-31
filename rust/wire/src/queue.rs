@@ -45,13 +45,13 @@ impl Queue {
         self.tick_count += 1;
         let mut out = Vec::new();
         if let Some(pair) = self.pairs.pop_front() {
-            out.push(AncPacket { c: false, line: 10, hoffset: 0, stream: None, did: anc::CDP_DID, sdid: anc::CDP_SDID, udw: anc::cdp(Rate { numerator: 25, denominator: 1 }, self.cdp_sequence, pair) });
+            out.push(AncPacket { colour_difference: false, line: 10, horizontal_offset: 0, stream: None, did: anc::CDP_DID, sdid: anc::CDP_SDID, udw: anc::cdp(Rate { numerator: 25, denominator: 1 }, self.cdp_sequence, pair) });
             self.cdp_sequence = self.cdp_sequence.wrapping_add(1);
         }
         if self.tick_count.is_multiple_of(EACH) {
             // At most three records in one frame: the packet stays below an Ethernet frame.
             for (timed_record, left) in self.records.iter_mut().take(3) {
-                out.push(AncPacket { c: false, line: 12, hoffset: 0, stream: None, did: anc::TEXT_DID, sdid: anc::CHAT_SDID, udw: encode(timed_record) });
+                out.push(AncPacket { colour_difference: false, line: 12, horizontal_offset: 0, stream: None, did: anc::TEXT_DID, sdid: anc::CHAT_SDID, udw: encode(timed_record) });
                 *left -= 1;
             }
             self.records.retain(|(_, left)| *left > 0);

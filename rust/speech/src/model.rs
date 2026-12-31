@@ -97,7 +97,7 @@ impl Model {
         if self.here() {
             return Ok(()); // Another recognizer fetched it while this one waited.
         }
-        wbs_log::info("speech", &format!("downloading whisper-{} ({} MB) from huggingface.co", self.name(), self.bytes / 1_000_000));
+        wbs_log::information("speech", &format!("downloading whisper-{} ({} MB) from huggingface.co", self.name(), self.bytes / 1_000_000));
         for (file_name, expected) in self.files() {
             let to = folder.join(file_name);
             let part = folder.join(format!("{file_name}.part"));

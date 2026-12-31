@@ -161,7 +161,7 @@ pub fn start() {
         }
     }
     // The record's number starts from the clock. Why: a receiver drops a number that it has seen.
-    lock(state()).last_sequence = wbs_common::now_f64() as u32;
+    lock(state()).last_sequence = wbs_common::now_seconds() as u32;
     let (phrase_sender, phrase_receiver) = std::sync::mpsc::sync_channel(32);
     let spawn = |name: &str, work: Box<dyn FnOnce() + Send>| { let _ = std::thread::Builder::new().name(name.into()).spawn(work); };
     spawn("captions-hear", Box::new(move || hear::run(phrase_sender)));
