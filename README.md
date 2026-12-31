@@ -1290,11 +1290,27 @@ Each message may be whole in one packet or split over several (ST 2010 payload d
 
 The receiver also counts messages, repeats, OK, WARN, FAIL and RTP sequence gaps, shows the open break and its clock, and lists the other DID / SDID that came on the stream. The judge (`rust/src/scte.rs` `Judge`) holds no socket and no clock: its tests run on messages.
 
-API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier", "sub_segment_number", "sub_segments_expected"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}, "listener": {"enable", "interface", "port", "clear"}, "connection": {"address", "port", "automation_system_index", "splice_process_identifier_index", "connect"}}`. An install profile that allows no transmitter refuses the generator's orders and the connection.
+API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier", "additions"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier", "sub_segment_number", "sub_segments_expected", "additions"}, "proprietary": {"identifier", "command", "data"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}, "listener": {"enable", "interface", "port", "clear"}, "connection": {"address", "port", "automation_system_index", "splice_process_identifier_index", "connect"}}`. An install profile that allows no transmitter refuses the generator's orders and the connection.
+
+### What the generators send beside an order
+
+A splice and a segment take `additions`, and each addition is one more operation in the same message, after its order (`rust/src/scte_additions.rs`). The faces do not show them; they are in the API only.
+
+| In `additions` | Operation | Refused |
+|---|---|---|
+| `"tier": 0 to 4095` | `insert_tier_data` 0x010F | over 12 bits |
+| `"avail_identifiers": [numbers of 32 bits]` | `insert_avail_descriptor_request_data` 0x010A | none, or over 255 |
+| `"tones": {"keys": "12*#", "pre_roll_tenths"}` | `insert_DTMF_descriptor_request_data` 0x0109. With no `pre_roll_tenths` the tones get the pre-roll of the order. | no key, over 7 keys, a key that is not 0 to 9, `*`, `#` or A to D |
+| `"descriptors": ["hexadecimal digits of one whole descriptor"]` | `insert_descriptor_request_data` 0x0108 | a descriptor whose second byte is not the number of bytes after it |
+| `"time": true` or `{"tai_seconds", "tai_nanoseconds", "utc_offset"}` | `insert_time_descriptor` 0x0110. `true` is the time here. | a billion nanoseconds or more, seconds over 48 bits |
+
+`"proprietary": {"identifier", "command", "data"}` in `generator` sends `proprietary_command_request_data` 0x010C as an order of its own: `identifier` is the 32-bit number of the maker, `command` is 0 to 255, `data` is hexadecimal digits.
+
+An unknown key in `additions` is refused. A message that does not fit in one ancillary packet (254 bytes) is refused: the generators send no split message. When a request is refused, nothing is sent and no event number is used. The sequencer and the heartbeat send no addition.
 
 ### SCTE 104 over TCP
 
-SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. They are in the API only; the faces do not show them yet. Neither setting is kept over a restart.
+SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. They are in the API only; the faces do not show them yet. `anc.json` keeps where the listener listens (`interface`, `port`) and which injector the connection names (`address`, `port` and the two indexes). It does not keep `enable` or `connect`: after each start the listener is off and the connection is closed.
 
 | End | Does |
 |---|---|

@@ -45,7 +45,12 @@ impl Plugin for AncPlugin {
                 if let Some(why) = wbs_common::profile::refuse_transmit().filter(|_| crate::scte_would_start(&fields)) {
                     return Ok(refused(&why));
                 }
-                crate::scte_post(&fields).map(|reply| json_reply(&reply))
+                let reply = crate::scte_post(&fields)?;
+                // the listener's place and the connection's injector stay after a restart (store.rs)
+                if fields.contains_key("listener") || fields.contains_key("connection") {
+                    crate::store::save();
+                }
+                Ok(json_reply(&reply))
             })());
         }
         (path == "/api/anc").then(|| {

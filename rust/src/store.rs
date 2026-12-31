@@ -1,5 +1,6 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The settings of the generator, the receiver and the chat room in anc.json, beside the Tap's log.
+//! The settings of the generator, the receiver and the chat room in anc.json, beside the Tap's log, and of SCTE (Society of Cable
+//! Telecommunications Engineers) 104 over TCP (Transmission Control Protocol): where the listener listens and which injector the connection names.
 //!
 //! Why a separate file: the save and the load are one job, apart from the generator and the receiver. Used by
 //! lib.rs (post() saves, start() loads).
@@ -31,6 +32,7 @@ pub(crate) fn save() {
             "rx": {"enable": receiver.enable, "src": receiver.source, "src_name": receiver.source_name, "group": receiver.group, "port": receiver.port},
             "chat": chat,
             "panels": crate::panels::save_json(),
+            "scte": {"listener": crate::scte_listener::saved_json(), "connection": crate::scte_connection::saved_json()},
         })
     };
     if let Err(error) = std::fs::write(file(), serde_json::to_string_pretty(&settings).unwrap_or_default()) {
@@ -60,5 +62,8 @@ pub(crate) fn load() {
             load_json(&mut lock(room()), &settings["chat"]);
         }
         crate::panels::load_json(&settings["panels"]);
+        // where the listener listens and which injector the connection names; neither is started by the file
+        crate::scte_listener::load_json(&settings["scte"]["listener"]);
+        crate::scte_connection::load_json(&settings["scte"]["connection"]);
     }
 }

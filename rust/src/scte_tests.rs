@@ -324,3 +324,90 @@ fn the_sequencer_cues_out_and_back_in() {
     assert_eq!(generator.pending.len(), 2, "the cue in");
     assert!(generator.sequencer.cue_in_at.is_none());
 }
+
+#[test]
+fn the_generator_sends_each_addition_beside_its_order_and_reads_it_back() {
+    use wbs_anc_wire::scte104::{InsertDescriptor, ProprietaryCommand, TimeOfDay, Tones};
+    let body = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+    let mut generator = generator_state_for_test();
+    let additions = r#"{"tier": 12, "avail_identifiers": [1001, 4294967295], "tones": {"keys": "12*#"}, "descriptors": ["f0 04 57425350", "0008435545490000002A"],
+        "time": {"tai_seconds": 1800000037, "tai_nanoseconds": 500000000, "utc_offset": 37}}"#;
+    let request = body(&format!(r#"{{"additions": {additions}}}"#));
+    generator.splice_with("cue_out", (30.0, 4000, true), Some(7), scte_additions::additions_of(&request, 4000).unwrap()).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[0].udw).unwrap();
+    let beside = vec![
+        Addition::Tier(12),
+        Addition::Availables(vec![1001, u32::MAX]),
+        // the tones get the pre-roll of the splice: 4000 milliseconds are 40 tenths
+        Addition::Tones(Tones { lead_time_tenths: 40, keys: b"12*#".to_vec() }),
+        Addition::Descriptor(InsertDescriptor { count: 2, images: vec![0xF0, 4, b'W', b'B', b'S', b'P', 0, 8, b'C', b'U', b'E', b'I', 0, 0, 0, 42] }),
+        Addition::Time(TimeOfDay { seconds: 1_800_000_037, nanoseconds: 500_000_000, coordinated_universal_time_offset: 37 }),
+    ];
+    assert!(matches!(message.operations[0], Operation::SpliceInsert(_)), "the order is first");
+    assert_eq!(message.operations[1..], beside.iter().cloned().map(Operation::Addition).collect::<Vec<_>>());
+    assert!(generator.log[0].ends_with("SENT CUE OUT #7, 30.0 S + TIER 12 + 2 AVAIL + TONES 12*# + 2 DESCRIPTORS + TIME"), "{}", generator.log[0]);
+    assert_eq!(generator.orders[0].0, message.operations, "the connection to an injector gets the same");
+    let mut judge = Judge::default();
+    let event = judge.hear(&generator.pending[0].udw, true, 1_800_000_000.0).unwrap();
+    assert_eq!(event.verdict, Verdict::Ok, "{:?}", event.reasons);
+
+    // beside a time signal, after its segmentation descriptor
+    generator.segment(&body(r#"{"type_identifier": 48, "additions": {"tier": 4095, "time": true}}"#)).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[1].udw).unwrap();
+    assert!(matches!(message.operations[..], [Operation::TimeSignal { .. }, Operation::Segmentation(_), Operation::Addition(Addition::Tier(4095)), Operation::Addition(Addition::Time(_))]), "{message:?}");
+    let event = judge.hear(&generator.pending[1].udw, true, wbs_common::now_seconds()).unwrap();
+    assert_eq!(event.verdict, Verdict::Ok, "the time is the time here: {:?}", event.reasons);
+
+    // a proprietary command is an order of its own
+    generator.proprietary(&body(r#"{"identifier": 1234567, "command": 123, "data": "596F21"}"#)).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[2].udw).unwrap();
+    assert_eq!(message.operations, [Operation::Addition(Addition::Proprietary(ProprietaryCommand { identifier: 1_234_567, command: 123, data: b"Yo!".to_vec() }))]);
+    assert_eq!(judge.hear(&generator.pending[2].udw, true, 5.0).unwrap().verdict, Verdict::Ok);
+    assert!(would_start(&body(r#"{"generator": {"proprietary": {"identifier": 1, "command": 2}}}"#)));
+}
+
+#[test]
+fn the_generator_refuses_what_the_standard_forbids_and_sends_nothing() {
+    let body = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+    let mut generator = generator_state_for_test();
+    for wrong in [
+        r#"{"tier": 4096}"#,
+        r#"{"tier": -1}"#,
+        r#"{"avail_identifiers": []}"#,
+        r#"{"avail_identifiers": [4294967296]}"#,
+        r#"{"avail_identifiers": 5}"#,
+        r#"{"tones": {"keys": ""}}"#,
+        r#"{"tones": {"keys": "12345678"}}"#,
+        r#"{"tones": {"keys": "12E"}}"#,
+        r#"{"tones": {"keys": "12", "pre_roll_tenths": 256}}"#,
+        r#"{"tones": "12"}"#,
+        r#"{"descriptors": []}"#,
+        r#"{"descriptors": ["F0"]}"#,
+        r#"{"descriptors": ["F00457425350FF"]}"#,
+        r#"{"descriptors": ["F0045742535"]}"#,
+        r#"{"descriptors": ["F0 04 57 42 53 ZZ"]}"#,
+        r#"{"time": false}"#,
+        r#"{"time": {"tai_seconds": 1, "tai_nanoseconds": 1000000000, "utc_offset": 37}}"#,
+        r#"{"time": {"tai_seconds": 281474976710656, "tai_nanoseconds": 0, "utc_offset": 37}}"#,
+        r#"{"time": {"tai_seconds": 1}}"#,
+        r#"{"teir": 1}"#,
+        r#"[1]"#,
+    ] {
+        let request = body(&format!(r#"{{"type_identifier": 48, "additions": {wrong}}}"#));
+        assert!(scte_additions::additions_of(&request, 4000).is_err(), "{wrong}");
+        assert!(generator.segment(&request).is_err(), "{wrong}");
+    }
+    for wrong in [r#"{"command": 1}"#, r#"{"identifier": 4294967296, "command": 1}"#, r#"{"identifier": 1, "command": 256}"#, r#"{"identifier": 1, "command": 1, "data": "ABC"}"#, r#"{"identifier": 1, "command": 1, "data": 5}"#] {
+        assert!(generator.proprietary(&body(wrong)).is_err(), "{wrong}");
+    }
+    // a message that does not fit in one packet
+    let long = format!(r#"{{"identifier": 1, "command": 1, "data": "{}"}}"#, "00".repeat(234));
+    assert!(generator.proprietary(&body(&long)).unwrap_err().contains("255 bytes"));
+    generator.proprietary(&body(&long.replacen("00", "", 1))).unwrap();
+    assert_eq!(generator.pending.len(), 1, "254 bytes fit, and nothing else was sent");
+    assert_eq!((generator.pending[0].udw.len(), generator.message_number, generator.next_event_identifier), (255, 1, 100), "no number was used by what was refused");
+    let many = body(r#"{"additions": {"avail_identifiers": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56]}}"#);
+    let additions = scte_additions::additions_of(&many, 4000).unwrap();
+    assert!(generator.splice_with("cue_out", (30.0, 4000, true), Some(1), additions).unwrap_err().contains("one ancillary packet"));
+    assert_eq!(generator.pending.len(), 1);
+}

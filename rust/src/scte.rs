@@ -19,9 +19,10 @@
 //!
 //! API (Application Programming Interface):
 //! - GET  /api/scte: `{generator: {...}, receiver: {...}, listener: {...}, connection: {...}}`
-//! - POST /api/scte: `{generator: {enable, heartbeat, splice: {action, duration_seconds, lead_time_milliseconds, auto_return, event_identifier},
-//!   segment: {type_identifier, duration_seconds, lead_time_milliseconds, upid, cancel, event_identifier, sub_segment_number, sub_segments_expected},
-//!   sequencer: {enable, break_seconds, every_seconds, lead_time_milliseconds}}}` | `{receiver: {enable, group, port, clear}}`
+//! - POST /api/scte: `{generator: {enable, heartbeat, splice: {action, duration_seconds, pre_roll_milliseconds, auto_return, event_identifier, additions},
+//!   segment: {type_identifier, duration_seconds, pre_roll_milliseconds, upid, cancel, event_identifier, sub_segment_number, sub_segments_expected, additions},
+//!   proprietary: {identifier, command, data}, sequencer: {enable, break_seconds, every_seconds, pre_roll_milliseconds}}}` (`additions` and
+//!   `proprietary`: scte_additions.rs) | `{receiver: {enable, group, port, clear}}`
 //!   | `{listener: {enable, interface, port, clear}}` (scte_listener.rs) | `{connection: {address, port, automation_system_index,
 //!   splice_process_identifier_index, connect}}` (scte_connection.rs)
 
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket};
-use crate::{lock, receiver, scte_connection, scte_listener, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
+use crate::{lock, receiver, scte_additions, scte_connection, scte_listener, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
 use wbs_anc_wire::scte104::parts::Reassembly;
 use wbs_anc_wire::scte104::operation::{usage, Usage};
 use wbs_anc_wire::scte104::single::{result, NO_RESULT};
@@ -791,13 +792,21 @@ impl Generator {
     }
 
     /// Queues one message: it goes out REPEATS times, and one time on the connection to an injector if one is open. Why: every order of the generators goes through here.
-    fn send(&mut self, operations: Vec<Operation>, summary: String) {
-        self.orders.push((operations.clone(), summary.clone()));
-        self.message_number = self.message_number.wrapping_add(1);
-        let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) };
+    ///
+    /// The first operation is the order, and the others are what goes beside it: their words are put after the summary. A message that does not fit
+    /// in one packet is refused, and nothing is sent.
+    fn send(&mut self, operations: Vec<Operation>, mut summary: String) -> Result<(), String> {
+        let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number.wrapping_add(1), Operation::SpliceNull) };
+        scte_additions::check_fits(&message)?;
+        for words in message.operations.iter().skip(1).filter_map(scte_additions::label) {
+            summary.push_str(&format!(" + {words}"));
+        }
+        self.orders.push((message.operations.clone(), summary.clone()));
+        self.message_number = message.message_number;
         let udw = scte104::user_data_words(&message);
         self.pending.push_back(Pending { udw, sends_left: REPEATS, due: Instant::now() });
         self.note(summary);
+        Ok(())
     }
 
     fn new_event(&mut self) -> u32 {
@@ -807,6 +816,12 @@ impl Generator {
     }
 
     fn splice(&mut self, action: &str, duration_seconds: f64, lead_time_milliseconds: u16, auto_return: bool, event: Option<u32>) -> Result<(), String> {
+        self.splice_with(action, (duration_seconds, lead_time_milliseconds, auto_return), event, Vec::new())
+    }
+
+    /// Sends a splice with the operations that go beside it. `timing`: the length of the break in seconds, the pre-roll in milliseconds, auto_return.
+    fn splice_with(&mut self, action: &str, timing: (f64, u16, bool), event: Option<u32>, additions: Vec<Operation>) -> Result<(), String> {
+        let (duration_seconds, lead_time_milliseconds, auto_return) = timing;
         let (kind, starts) = match action {
             "cue_out" => (SpliceType::StartNormal, true),
             "cue_out_now" => (SpliceType::StartImmediate, true),
@@ -831,8 +846,14 @@ impl Generator {
             auto_return: starts && auto_return,
         };
         let summary = format!("SENT {} #{event_identifier}{}", kind.label(), if starts { format!(", {duration_seconds:.1} S") } else { String::new() });
-        self.send(vec![Operation::SpliceInsert(splice)], summary);
-        Ok(())
+        self.send([vec![Operation::SpliceInsert(splice)], additions].concat(), summary)
+    }
+
+    /// Sends a proprietary command: an order of its own (SCTE 104 section 9.8.8).
+    fn proprietary(&mut self, body: &Map<String, Value>) -> Result<(), String> {
+        let command = scte_additions::proprietary_of(body)?;
+        let summary = format!("SENT {}", scte_additions::label(&command).unwrap_or_default());
+        self.send(vec![command], summary)
     }
 
     fn segment(&mut self, body: &Map<String, Value>) -> Result<(), String> {
@@ -844,6 +865,9 @@ impl Generator {
             return Err(format!("segment.upid: {} bytes, at most {LONGEST_UPID}", upid.len()));
         }
         let cancel = body.get("cancel").and_then(Value::as_bool).unwrap_or(false);
+        // read before an event number is taken: a wrong addition sends nothing
+        let additions = scte_additions::additions_of(body, lead_time_milliseconds)?;
+        let sub_segments = sub_segments_of(body)?;
         let event_identifier = match body.get("event_identifier").and_then(Value::as_u64) {
             Some(given) => given as u32,
             // an end code uses the event of the start that it ends
@@ -865,12 +889,11 @@ impl Generator {
             no_regional_blackout: true,
             archive_allowed: true,
             device_restrictions: 3,
-            sub_segments: sub_segments_of(body)?,
+            sub_segments,
         };
         let name = scte104::segmentation_name(type_identifier);
         let summary = format!("SENT {}{} #{event_identifier}", if cancel { "CANCEL " } else { "" }, if name.is_empty() { format!("SEGMENTATION {type_identifier:#04X}") } else { name.to_string() });
-        self.send(vec![Operation::TimeSignal { lead_time_milliseconds }, Operation::Segmentation(segmentation)], summary);
-        Ok(())
+        self.send([vec![Operation::TimeSignal { lead_time_milliseconds }, Operation::Segmentation(segmentation)], additions].concat(), summary)
     }
 
     /// Runs the sequencer and the heartbeat. Why: the loop calls it each tick.
@@ -954,8 +977,13 @@ pub(crate) fn generator_post(body: &Map<String, Value>) -> Result<(), String> {
         let lead_time = splice.get("pre_roll_milliseconds").and_then(Value::as_u64).unwrap_or(4000).min(65535) as u16;
         let auto_return = splice.get("auto_return").and_then(Value::as_bool).unwrap_or(true);
         let event = splice.get("event_identifier").and_then(Value::as_u64).map(|number| number as u32);
+        let additions = scte_additions::additions_of(splice, lead_time)?;
         generator.enable = true;
-        generator.splice(action, duration, lead_time, auto_return, event)?;
+        generator.splice_with(action, (duration, lead_time, auto_return), event, additions)?;
+    }
+    if let Some(proprietary) = body.get("proprietary").and_then(Value::as_object) {
+        generator.enable = true;
+        generator.proprietary(proprietary)?;
     }
     if let Some(segment) = body.get("segment").and_then(Value::as_object) {
         generator.enable = true;
@@ -1274,6 +1302,7 @@ pub fn would_start(body: &Map<String, Value>) -> bool {
         || generator.get("heartbeat").and_then(Value::as_bool) == Some(true)
         || generator.contains_key("splice")
         || generator.contains_key("segment")
+        || generator.contains_key("proprietary")
         || generator.get("sequencer").and_then(|sequencer| sequencer.get("enable")).and_then(Value::as_bool) == Some(true)
 }
 

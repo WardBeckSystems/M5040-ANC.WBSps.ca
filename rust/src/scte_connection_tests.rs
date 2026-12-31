@@ -209,3 +209,24 @@ fn an_order_of_the_api_goes_through_both_ends() {
     profile::set_unsaved(before);
     listener(r#"{"enable": false}"#.into());
 }
+
+#[test]
+fn the_saved_injector_comes_back_and_the_connection_stays_closed() {
+    let mut connection = Connection::default();
+    assert_eq!(connection.saved()["address"], "", "no injector yet");
+    connection.apply(&serde_json::from_str(r#"{"address": "10.0.0.9", "port": 5168, "automation_system_index": 3, "splice_process_identifier_index": 7, "connect": true}"#).unwrap()).unwrap();
+    assert_eq!(connection.state, State::Opening);
+    let saved = connection.saved();
+    assert_eq!(saved, json!({"address": "10.0.0.9", "port": 5168, "automation_system_index": 3, "splice_process_identifier_index": 7}), "whether it is open is not kept");
+    let mut again = Connection::default();
+    again.load(&saved);
+    assert_eq!((again.target, again.state), (connection.target, State::Off));
+    // a file that asks for a connection gets none, and a file with no injector or a wrong value keeps the defaults
+    again.load(&json!({"address": "10.0.0.10", "connect": true}));
+    assert_eq!((again.target.address, again.state), (Some(Ipv4Addr::new(10, 0, 0, 10)), State::Off));
+    let mut empty = Connection::default();
+    empty.load(&Connection::default().saved());
+    empty.load(&json!({"port": 0}));
+    empty.load(&Value::Null);
+    assert_eq!((empty.target, empty.state), (Connection::default().target, State::Off));
+}

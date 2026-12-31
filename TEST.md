@@ -26,7 +26,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 | `GET /api/captions` (only when the Tap answers) | The keys `enable`, `state`, `rows` |
 | `cargo test -p wbs-anc-wire`, `cargo test -p wbs-speech` | The wire format library and the speech library |
 | `cargo test -p wbs-anc-wire --test scte104` | SCTE 104: the 22 sample captures of wireshark-scte (MIT licence) read and written again byte for byte, every operation there and back, split messages (whole, a part missing, never finished, too long), a connection cut into messages wherever the bytes break, timestamps, and every capture cut at each length and with each byte changed, without a panic |
-| `cargo test -p wbs-anc scte` | The judge (20000 events in a memory of 1024, timestamps, the operations beside a splice), and SCTE 104 over TCP on the loopback address and a free port: `init_request`, `alive_request`, orders and their results, connections over the limit, a message over the limit, a silent connection, noise, no connection that opens by itself. Not tried with a real injector, splicer or automation system |
+| `cargo test -p wbs-anc scte` | The judge (20000 events in a memory of 1024, timestamps, the operations beside a splice), the generators' additions (each one sent beside its order and read back; each wrong one refused with nothing sent; a message over one packet refused), and SCTE 104 over TCP on the loopback address and a free port: `init_request`, `alive_request`, orders and their results, connections over the limit, a message over the limit, a silent connection, noise, no connection that opens by itself. Not tried with a real injector, splicer or automation system |
 
 ## Test by hand
 

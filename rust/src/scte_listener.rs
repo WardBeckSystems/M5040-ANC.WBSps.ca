@@ -280,12 +280,33 @@ pub(crate) fn listener_json() -> Value {
     })
 }
 
+/// Gives what anc.json keeps of the listener. Why: store.rs saves it.
+pub(crate) fn saved_json() -> Value {
+    lock(listener_state()).saved()
+}
+
+/// Reads what anc.json kept of the listener. Why: store.rs loads it at the start.
+pub(crate) fn load_json(saved: &Value) {
+    lock(listener_state()).load(saved);
+}
+
 /// Applies the listener's part of POST /api/scte.
 pub(crate) fn listener_post(body: &Map<String, Value>) -> Result<(), String> {
     lock(listener_state()).apply(body)
 }
 
 impl Listener {
+    /// Where it listens, and not `enable`: the listener is off at each start.
+    fn saved(&self) -> Value {
+        json!({"interface": self.interface.to_string(), "port": self.port})
+    }
+
+    /// Takes the interface and the port only, whatever the file says: a saved file never opens a port. A wrong value keeps the defaults.
+    fn load(&mut self, saved: &Value) {
+        let kept: Map<String, Value> = ["interface", "port"].iter().filter_map(|key| saved.get(*key).map(|value| (key.to_string(), value.clone()))).collect();
+        let _ = self.apply(&kept);
+    }
+
     /// Nothing changes when a value is wrong.
     fn apply(&mut self, body: &Map<String, Value>) -> Result<(), String> {
         let interface = match body.get("interface") {

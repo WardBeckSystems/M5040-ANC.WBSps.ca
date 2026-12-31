@@ -128,9 +128,9 @@ fn one_injector_has_one_automation_system_at_a_time() {
     let mut held = Vec::new();
     let talk = |source| Talk { source, injector: None, messages: 0, last_result: None };
     let (mut first, mut second, mut third) = (talk(1), talk(2), talk(3));
-    let init = |index: u16, version: u8| SingleMessage { splice_process_identifier_index: index, protocol_version: version, ..SingleMessage::request(1, SingleOperation::InitialiseRequest) }.encode();
+    let initialise = |index: u16, version: u8| SingleMessage { splice_process_identifier_index: index, protocol_version: version, ..SingleMessage::request(1, SingleOperation::InitialiseRequest) }.encode();
     let mut start = |talk: &mut Talk, index: u16, version: u8, held: &mut Vec<(u64, u16)>| {
-        let (answers, event) = talk.answer(&init(index, version), &mut judge, held, NOW);
+        let (answers, event) = talk.answer(&initialise(index, version), &mut judge, held, NOW);
         (answers[0].result, answers[0].protocol_version, event.unwrap().reasons.join(" "))
     };
     assert_eq!(start(&mut first, 7, 0, &mut held).0, 100);
@@ -250,4 +250,22 @@ fn a_profile_of_this_computer_only_keeps_the_listener_off_the_network() {
     profile::set_unsaved(Profile::Listen);
     assert_eq!(at(Ipv4Addr::new(192, 0, 2, 1), true), None);
     profile::set_unsaved(before);
+}
+
+#[test]
+fn the_saved_place_comes_back_and_the_listener_stays_off() {
+    let mut listener = Listener::default();
+    listener.apply(&serde_json::from_str(r#"{"interface": "192.168.1.5", "port": 6000, "enable": true}"#).unwrap()).unwrap();
+    let saved = listener.saved();
+    assert_eq!(saved, json!({"interface": "192.168.1.5", "port": 6000}), "`enable` is not kept");
+    let mut again = Listener::default();
+    again.load(&saved);
+    assert_eq!((again.interface, again.port, again.enable), (Ipv4Addr::new(192, 168, 1, 5), 6000, false));
+    // a file that asks for more gets no more, and a wrong file keeps the defaults
+    again.load(&json!({"interface": "192.168.1.6", "port": 6001, "enable": true}));
+    assert_eq!((again.interface, again.port, again.enable), (Ipv4Addr::new(192, 168, 1, 6), 6001, false));
+    let mut wrong = Listener::default();
+    wrong.load(&json!({"interface": "0.0.0.0", "port": 6000}));
+    wrong.load(&Value::Null);
+    assert_eq!((wrong.interface, wrong.port, wrong.enable), (Ipv4Addr::LOCALHOST, SESSION_PORT, false));
 }
