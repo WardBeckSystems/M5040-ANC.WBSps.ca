@@ -6,84 +6,84 @@
    "unit": "api",
    "status": "skipped",
    "why": "--no-api",
-   "date": "2026-12-31T04:56:33Z",
-   "fingerprint": "f2573567e4c2e0a27ee64a64c38d4a60befb30c5742cc39c080b2b3e6a294706",
-   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
-   "moduleCommit": "abf20222700a84cdba146f02d6a6cedf9878dba9",
+   "date": "2026-12-31T23:23:16Z",
+   "fingerprint": "f13133f3c8db1850e68ed1071afe5326814fe49c3cf410778ebe58604e5936c5",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "9d67177bdd647d6c274105617340c2a44caf459d",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "1f42bd30376d"
+   "dependencies": "7ec6ec87ad83"
   },
   "checks": {
    "format": 1,
    "unit": "checks",
    "status": "skipped",
    "why": "none listed",
-   "date": "2026-12-31T04:56:33Z",
-   "fingerprint": "f2573567e4c2e0a27ee64a64c38d4a60befb30c5742cc39c080b2b3e6a294706",
-   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
-   "moduleCommit": "abf20222700a84cdba146f02d6a6cedf9878dba9",
+   "date": "2026-12-31T23:40:46Z",
+   "fingerprint": "f13133f3c8db1850e68ed1071afe5326814fe49c3cf410778ebe58604e5936c5",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "9d67177bdd647d6c274105617340c2a44caf459d",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "1f42bd30376d"
+   "dependencies": "7ec6ec87ad83"
   },
   "golden": {
    "format": 1,
    "unit": "golden",
    "status": "pass",
    "why": "2 view(s) as stored",
-   "date": "2026-12-31T04:56:34Z",
-   "fingerprint": "f2573567e4c2e0a27ee64a64c38d4a60befb30c5742cc39c080b2b3e6a294706",
-   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
-   "moduleCommit": "abf20222700a84cdba146f02d6a6cedf9878dba9",
+   "date": "2026-12-31T23:40:46Z",
+   "fingerprint": "f13133f3c8db1850e68ed1071afe5326814fe49c3cf410778ebe58604e5936c5",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "9d67177bdd647d6c274105617340c2a44caf459d",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "1f42bd30376d"
+   "dependencies": "7ec6ec87ad83"
   },
   "links": {
    "format": 1,
    "unit": "links",
    "status": "pass",
    "why": "5 pages (built-in check: relative paths; no anchors, no outside hosts)",
-   "date": "2026-12-31T04:56:33Z",
-   "fingerprint": "f2573567e4c2e0a27ee64a64c38d4a60befb30c5742cc39c080b2b3e6a294706",
-   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
-   "moduleCommit": "abf20222700a84cdba146f02d6a6cedf9878dba9",
+   "date": "2026-12-31T23:40:46Z",
+   "fingerprint": "f13133f3c8db1850e68ed1071afe5326814fe49c3cf410778ebe58604e5936c5",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "9d67177bdd647d6c274105617340c2a44caf459d",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "1f42bd30376d"
+   "dependencies": "7ec6ec87ad83"
   },
   "rust": {
    "format": 1,
    "unit": "rust",
-   "status": "pass",
-   "why": "cargo SUB MODULE - ANC.WBSps.ca/rust/Cargo.toml: 76 passed, 0 failed",
-   "date": "2026-12-31T04:56:33Z",
-   "fingerprint": "f2573567e4c2e0a27ee64a64c38d4a60befb30c5742cc39c080b2b3e6a294706",
-   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
-   "moduleCommit": "abf20222700a84cdba146f02d6a6cedf9878dba9",
+   "status": "skipped",
+   "why": "--no-rust",
+   "date": "2026-12-31T23:23:16Z",
+   "fingerprint": "f13133f3c8db1850e68ed1071afe5326814fe49c3cf410778ebe58604e5936c5",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "9d67177bdd647d6c274105617340c2a44caf459d",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "1f42bd30376d"
+   "dependencies": "7ec6ec87ad83"
   }
  },
  "sets": {
-  "1f42bd30376d": [
+  "7ec6ec87ad83": [
    "SUB MODULE - ANC.WBSps.ca/.github/complexity-baseline.json",
    "SUB MODULE - ANC.WBSps.ca/.github/workflows/complexity.yml",
    "SUB MODULE - ANC.WBSps.ca/.github/workflows/test.yml",
@@ -100,6 +100,7 @@
    "SUB MODULE - ANC.WBSps.ca/docs/front-m5040t.png",
    "SUB MODULE - ANC.WBSps.ca/docs/front.png",
    "SUB MODULE - ANC.WBSps.ca/docs/pcb.png",
+   "SUB MODULE - ANC.WBSps.ca/manual.json",
    "SUB MODULE - ANC.WBSps.ca/midi/README.md",
    "SUB MODULE - ANC.WBSps.ca/midi/profile.json",
    "SUB MODULE - ANC.WBSps.ca/module-interface.json",
@@ -142,11 +143,14 @@
    "SUB MODULE - ANC.WBSps.ca/rust/src/plugin.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/receiver.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte.rs",
+   "SUB MODULE - ANC.WBSps.ca/rust/src/scte_additions.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte_connection.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte_connection_tests.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte_link.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte_listener.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/scte_listener_tests.rs",
+   "SUB MODULE - ANC.WBSps.ca/rust/src/scte_rules.rs",
+   "SUB MODULE - ANC.WBSps.ca/rust/src/scte_tests.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/src/store.rs",
    "SUB MODULE - ANC.WBSps.ca/rust/wire/Cargo.lock",
    "SUB MODULE - ANC.WBSps.ca/rust/wire/Cargo.toml",
