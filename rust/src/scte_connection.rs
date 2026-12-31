@@ -6,8 +6,11 @@
 //!   restart. Why: at the other end is a device that can take a programme off the air.
 //! - An order that is given while no connection is open is not kept for later. Why: a late cue is worse than no cue.
 //!
-//! The session: init_request, and with its answer the connection is open; an alive_request each [`ALIVE_EVERY`]; each order waits for its
-//! inject_response. No answer in [`LONGEST_ANSWER`] to init_request or alive_request closes the connection. The two times are our choice.
+//! The session (ANSI/SCTE 104 2023, sections 8.4, 9.1 and 9.2): init_request, and with its answer the connection is open; an alive_request each
+//! [`ALIVE_EVERY`] (the standard asks for one after 60 seconds without traffic; more often is our choice); each order waits for its
+//! inject_response. An answer that does not come in [`LONGEST_ANSWER`] is a timeout (section 8.4: 5 seconds). After the timeout of an order an
+//! alive_request goes out at once, and no answer to an alive_request or to init_request closes the connection (section 8.4). The standard says
+//! to open it again then; this module does not, for the reason above.
 //!
 //! API (Application Programming Interface), in /api/scte: `{connection: {address, port, automation_system_index, splice_process_identifier_index,
 //! connect}}`.
@@ -114,6 +117,16 @@ pub(crate) fn connection_json() -> Value {
     })
 }
 
+/// Gives what anc.json keeps of the connection. Why: store.rs saves it.
+pub(crate) fn saved_json() -> Value {
+    lock(connection_state()).saved()
+}
+
+/// Reads what anc.json kept of the connection. Why: store.rs loads it at the start.
+pub(crate) fn load_json(saved: &Value) {
+    lock(connection_state()).load(saved);
+}
+
 /// Applies the connection's part of POST /api/scte.
 pub(crate) fn connection_post(body: &Map<String, Value>) -> Result<(), String> {
     lock(connection_state()).apply(body)
@@ -131,6 +144,24 @@ fn number<Number: TryFrom<u64>>(body: &Map<String, Value>, key: &str, before: Nu
 }
 
 impl Connection {
+    /// The injector and the two indexes, and not whether it is open: a connection never opens by itself.
+    fn saved(&self) -> Value {
+        json!({
+            "address": self.target.address.map_or(String::new(), |address| address.to_string()),
+            "port": self.target.port,
+            "automation_system_index": self.target.automation_system_index,
+            "splice_process_identifier_index": self.target.splice_process_identifier_index,
+        })
+    }
+
+    /// Takes the injector and the two indexes only, whatever the file says: a saved file never opens a connection. A wrong value keeps the
+    /// defaults.
+    fn load(&mut self, saved: &Value) {
+        let keys = ["address", "port", "automation_system_index", "splice_process_identifier_index"];
+        let kept: Map<String, Value> = keys.iter().filter_map(|key| saved.get(*key).map(|value| (key.to_string(), value.clone()))).filter(|(_, value)| value.as_str() != Some("")).collect();
+        let _ = self.apply(&kept);
+    }
+
     /// Nothing changes when a value is wrong. Another target closes the connection: only `connect: true` opens one to it.
     fn apply(&mut self, body: &Map<String, Value>) -> Result<(), String> {
         let before = self.target;
@@ -302,6 +333,7 @@ impl Client {
             self.ask(SingleOperation::AliveRequest { time: Some(SessionTime::from_coordinated(now)) })?;
         }
         let answer = self.patience.answer;
+        let waited = self.waiting.len();
         self.waiting.retain(|number, (summary, sent)| {
             let in_time = sent.elapsed() <= answer;
             if !in_time {
@@ -309,6 +341,11 @@ impl Client {
             }
             in_time
         });
+        if self.waiting.len() < waited && self.open && self.asked_at.is_none() {
+            // an order timed out: ask at once if the injector is still there (section 8.4)
+            self.last_alive = Instant::now();
+            self.ask(SingleOperation::AliveRequest { time: Some(SessionTime::from_coordinated(now)) })?;
+        }
         Ok(())
     }
 
@@ -353,7 +390,8 @@ impl Client {
                 if self.open {
                     self.asked_at = None;
                 }
-                reports.extend(time.map(|time| Report::Clock(time.coordinated_seconds() - now)));
+                // a time of all zero: the injector does not use it (section 9.2.2.1)
+                reports.extend(time.filter(|time| time.is_told()).map(|time| Report::Clock(time.coordinated_seconds() - now)));
             }
             SingleOperation::InjectResponse { message_number } => {
                 let summary = self.waiting.remove(&message_number).map_or("NOT ONE THAT WAITS".into(), |(summary, _)| summary);

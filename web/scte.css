@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck Systems Ltd). */
-/* The SCTE bucket (SUB MODULE - ANC.WBSps.ca/web/scte.ts): M5041S splice, M5041T signal, M5041B breaks, M5041R receiver. Ink from the theme tokens. */
+/* The SCTE bucket (SUB MODULE - ANC.WBSps.ca/web/scte.ts): M5041S splice, M5041T signal, M5041B breaks and injector connection, M5041R receiver and listener. Ink from the theme tokens. */
 .scte-mod { gap: 5px; }
 .scte-row { display: flex; align-items: center; gap: 6px; font: 800 0.62rem 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.06em; color: var(--wbs-ink, #e6eaee); }
 .scte-readout { margin-left: auto; font-weight: 700; opacity: 0.8; font-variant-numeric: tabular-nums; }
@@ -60,5 +60,9 @@
 .scte-scale path { stroke: var(--wbs-legend, #c9ccd0); stroke-width: 2; }
 .scte-scale text { fill: var(--wbs-legend, #c9ccd0); font: 800 11px 'Helvetica Neue', Helvetica, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .scte-knob output { min-width: 5.5em; padding: 2px 4px; border-radius: 3px; background: #0b0d10; color: #f5c518; text-align: center; white-space: nowrap; font: 700 0.62rem/1.2 ui-monospace, 'SFMono-Regular', Menlo, monospace; }
-.scte-rx .scte-row .scte-knob { flex: none; gap: 8px; }
-.scte-rx .scte-row .scte-knob output { display: none; }
+.scte-rx .scte-row .scte-knob, .scte-link .scte-knob { flex: none; gap: 8px; }
+.scte-rx .scte-row .scte-knob output, .scte-link .scte-knob output { display: none; }
+/* SCTE 104 over TCP: the address is shown, not typed (it is set through the API and kept by the Tap). */
+.scte-shown { display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+/* SCTE 104 over TCP: the state line under the CONNECT and LISTEN rows. */
+.scte-link-state { margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 600 0.55rem ui-monospace, Menlo, monospace; letter-spacing: 0.04em; color: #cfd6dc; }

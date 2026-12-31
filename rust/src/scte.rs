@@ -19,9 +19,10 @@
 //!
 //! API (Application Programming Interface):
 //! - GET  /api/scte: `{generator: {...}, receiver: {...}, listener: {...}, connection: {...}}`
-//! - POST /api/scte: `{generator: {enable, heartbeat, splice: {action, duration_seconds, lead_time_milliseconds, auto_return, event_identifier},
-//!   segment: {type_identifier, duration_seconds, lead_time_milliseconds, upid, cancel, event_identifier, sub_segment_number, sub_segments_expected},
-//!   sequencer: {enable, break_seconds, every_seconds, lead_time_milliseconds}}}` | `{receiver: {enable, group, port, clear}}`
+//! - POST /api/scte: `{generator: {enable, heartbeat, splice: {action, duration_seconds, pre_roll_milliseconds, auto_return, event_identifier, additions},
+//!   segment: {type_identifier, duration_seconds, pre_roll_milliseconds, upid, cancel, event_identifier, sub_segment_number, sub_segments_expected, additions},
+//!   proprietary: {identifier, command, data}, sequencer: {enable, break_seconds, every_seconds, pre_roll_milliseconds}}}` (`additions` and
+//!   `proprietary`: scte_additions.rs) | `{receiver: {enable, group, port, clear}}`
 //!   | `{listener: {enable, interface, port, clear}}` (scte_listener.rs) | `{connection: {address, port, automation_system_index,
 //!   splice_process_identifier_index, connect}}` (scte_connection.rs)
 
@@ -33,9 +34,11 @@ use std::time::{Duration, Instant};
 use wbs_plugin::services;
 
 use crate::st2110_40::{self, AncPacket};
-use crate::{lock, receiver, scte_connection, scte_listener, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
+use crate::{lock, receiver, scte_additions, scte_connection, scte_listener, DEFAULT_PORT, FPS, PAYLOAD_TYPE};
 use wbs_anc_wire::scte104::parts::Reassembly;
-use wbs_anc_wire::scte104::single::result;
+use wbs_anc_wire::scte104::operation::{usage, Usage};
+use wbs_anc_wire::scte104::single::{result, NO_RESULT};
+use wbs_anc_wire::scte104::time::{Count, LEAP_SECONDS_SINCE_1980};
 use wbs_anc_wire::scte104::{self, Addition, DecodeError, Message, Operation, Segmentation, SpliceInsert, SpliceType, SubSegments, Timestamp, LARGEST_TIER};
 
 /// The Discovery owner name of the generator's announcement. Why: Discovery replaces the announcements of one owner as a set.
@@ -66,7 +69,7 @@ const TIMECODE_AGE: f64 = 2.0;
 pub(crate) const ANCILLARY_SOURCE: u64 = 0;
 /// How far past its duration a break may run before the judge says it is over, in seconds.
 const OVERDUE_SECONDS: f64 = 5.0;
-/// The shortest pre-roll of a normal splice that a splicer can act on, in milliseconds (SCTE 104 recommends 4000 to 8000).
+/// The shortest pre-roll of a splice_request that is not 0, in milliseconds (ANSI/SCTE 104 2023, section 12.3).
 const SHORTEST_LEAD_TIME: u16 = 4000;
 /// The longest UPID (Unique Program Identifier) that is sent. Why: the whole message must fit in the 255 user data words of one packet.
 const LONGEST_UPID: usize = 200;
@@ -101,6 +104,8 @@ pub struct Finding {
     pub reason: String,
     /// What an injector would answer for it (SCTE 104 result; SUCCESS when it would accept the order all the same).
     pub result: u16,
+    /// What the answer tells more: the operation that is not known (table 14-1, result 125), or 0xFFFF.
+    pub result_extension: u16,
 }
 
 fn fail(reason: impl Into<String>) -> Finding {
@@ -109,48 +114,11 @@ fn fail(reason: impl Into<String>) -> Finding {
 
 /// A fault that an injector refuses with this result.
 fn refuse(result: u16, reason: impl Into<String>) -> Finding {
-    Finding { verdict: Verdict::Fail, reason: reason.into(), result }
+    Finding { verdict: Verdict::Fail, reason: reason.into(), result, result_extension: NO_RESULT }
 }
 
 pub(crate) fn warn(reason: impl Into<String>) -> Finding {
-    Finding { verdict: Verdict::Warn, reason: reason.into(), result: result::SUCCESS }
-}
-
-/// What the judge remembers of earlier messages: a limited number of entries of a limited age.
-struct Memory<Key, Value> {
-    entries: BTreeMap<Key, (Value, f64)>,
-}
-
-impl<Key, Value> Default for Memory<Key, Value> {
-    fn default() -> Self {
-        Memory { entries: BTreeMap::new() }
-    }
-}
-
-impl<Key: Ord + Clone, Value> Memory<Key, Value> {
-    fn get(&self, key: &Key) -> Option<&Value> {
-        self.entries.get(key).map(|(value, _)| value)
-    }
-
-    fn remove(&mut self, key: &Key) -> bool {
-        self.entries.remove(key).is_some()
-    }
-
-    /// Adds an entry. When the memory is full, the oldest goes. Gives true then.
-    fn insert(&mut self, key: Key, value: Value, now: f64) -> bool {
-        let full = self.entries.len() >= MOST_REMEMBERED && !self.entries.contains_key(&key);
-        if full {
-            let oldest = self.entries.iter().min_by(|(_, (_, one)), (_, (_, other))| one.total_cmp(other)).map(|(key, _)| key.clone());
-            oldest.and_then(|key| self.entries.remove(&key));
-        }
-        self.entries.insert(key, (value, now));
-        full
-    }
-
-    /// Drops the entries that are over a day old.
-    fn forget_old(&mut self, now: f64) {
-        self.entries.retain(|_, (_, at)| now - *at <= LONGEST_REMEMBERED);
-    }
+    Finding { verdict: Verdict::Warn, reason: reason.into(), result: result::SUCCESS, result_extension: NO_RESULT }
 }
 
 /// What the judge knows of the message that an operation is in.
@@ -160,10 +128,43 @@ struct Situation {
     reference: f64,
     /// The reference is a timestamp that the judge could place.
     timed: bool,
+    /// How many seconds later the reference is when the sender leaves the leap seconds out of a UTC timestamp. 0: no such doubt.
+    leap_second_doubt: f64,
     timestamp: Timestamp,
     has_segmentation: bool,
-    /// A splice, a splice_null or a time_signal came before this operation.
-    has_command: bool,
+    /// The order ("Normal" operation of table 8-4) before this operation: what a Supplemental operation here changes.
+    order: Option<Order>,
+    /// This is the first operation of the message.
+    first: bool,
+}
+
+/// The kinds of order that the judge tells apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Order {
+    Splice { lead_time_milliseconds: u16 },
+    SpliceNull,
+    TimeSignal,
+    /// A proprietary command, or a Normal operation that this receiver does not read.
+    Other,
+}
+
+impl Order {
+    /// Gives the order that an operation is, or None for one that is no order.
+    fn of(operation: &Operation) -> Option<Order> {
+        Some(match operation {
+            Operation::SpliceInsert(splice) => Order::Splice { lead_time_milliseconds: splice.lead_time_milliseconds },
+            Operation::SpliceNull => Order::SpliceNull,
+            Operation::TimeSignal { .. } => Order::TimeSignal,
+            other if usage(other.operation_identifier()) == Usage::Normal => Order::Other,
+            _ => return None,
+        })
+    }
+}
+
+/// The moment of a timestamp, as the judge could place it.
+struct Placed {
+    moment: f64,
+    leap_second_doubt: f64,
 }
 
 /// A break that the judge has seen begin and not end.
@@ -187,18 +188,21 @@ pub struct Event {
     pub reasons: Vec<String>,
     /// What an injector would answer (SCTE 104 result).
     pub result: u16,
+    pub result_extension: u16,
 }
 
 impl Event {
     /// Makes the log line of these findings: the worst verdict counts.
     pub(crate) fn of(at: f64, message_number: Option<u8>, summary: String, findings: Vec<Finding>) -> Event {
         let verdict = findings.iter().map(|finding| finding.verdict).max().unwrap_or(Verdict::Ok);
-        let result = findings.iter().map(|finding| finding.result).find(|result| *result != result::SUCCESS).unwrap_or(result::SUCCESS);
-        Event { at, message_number, summary, verdict, reasons: findings.into_iter().map(|finding| finding.reason).collect(), result }
+        // the first fault decides the answer
+        let (result, result_extension) = findings.iter().map(|finding| (finding.result, finding.result_extension)).find(|(result, _)| *result != result::SUCCESS).unwrap_or((result::SUCCESS, NO_RESULT));
+        Event { at, message_number, summary, verdict, reasons: findings.into_iter().map(|finding| finding.reason).collect(), result, result_extension }
     }
 
     pub(crate) fn json(&self) -> Value {
-        json!({"at": self.at, "message_number": self.message_number, "summary": self.summary, "verdict": self.verdict.word(), "reasons": self.reasons})
+        json!({"at": self.at, "message_number": self.message_number, "summary": self.summary, "verdict": self.verdict.word(), "reasons": self.reasons,
+               "result": self.result, "result_name": scte104::single::result_name(self.result)})
     }
 }
 
@@ -305,7 +309,10 @@ impl Judge {
             findings.push(refuse(result::INVALID_MESSAGE_SIZE, format!("message_size says {size} bytes, the packet has {}", bytes.len())));
         }
         if message.protocol_version != 0 {
-            findings.push(refuse(result::INVALID_VERSION, format!("protocol_version is {}: SCTE 104 defines 0", message.protocol_version)));
+            findings.push(refuse(result::VERSION_MISMATCH, format!("protocol_version is {}: SCTE 104 defines 0 (section 8.2.3.3)", message.protocol_version)));
+        }
+        if message.scte35_protocol_version != 0 {
+            findings.push(refuse(result::INVALID_MESSAGE_SYNTAX, format!("SCTE35_protocol_version is {}: SCTE 35 defines 0 (section 8.2.3.3)", message.scte35_protocol_version)));
         }
         if message.operations.is_empty() {
             findings.push(warn("the message has no operations: it asks for nothing"));
@@ -328,29 +335,43 @@ impl Judge {
         let placed = self.place_timestamp(message.timestamp, now, findings);
         let mut situation = Situation {
             now,
-            reference: placed.unwrap_or(now),
+            reference: placed.as_ref().map_or(now, |placed| placed.moment),
             timed: placed.is_some(),
+            leap_second_doubt: placed.map_or(0.0, |placed| placed.leap_second_doubt),
             timestamp: message.timestamp,
             has_segmentation: message.operations.iter().any(|operation| matches!(operation, Operation::Segmentation(_))),
-            has_command: false,
+            order: None,
+            first: true,
         };
         let mut summaries = Vec::new();
         for operation in &message.operations {
+            check_place(operation, &situation, findings);
             summaries.push(self.judge_operation(operation, &situation, findings));
-            situation.has_command |= matches!(operation, Operation::SpliceInsert(_) | Operation::SpliceNull | Operation::TimeSignal { .. });
+            situation.order = Order::of(operation).or(situation.order);
+            situation.first = false;
         }
         summaries
     }
 
     /// Gives the moment that a timestamp names, or None when there is none or it cannot be placed.
-    fn place_timestamp(&self, timestamp: Timestamp, now: f64, findings: &mut Vec<Finding>) -> Option<f64> {
+    fn place_timestamp(&self, timestamp: Timestamp, now: f64, findings: &mut Vec<Finding>) -> Option<Placed> {
         if let Some(fault) = timestamp.fault() {
             findings.push(refuse(result::INVALID_MESSAGE_SYNTAX, fault));
             return None;
         }
+        let mut leap_second_doubt = 0.0;
         let moment = match timestamp {
             Timestamp::None => return None,
-            Timestamp::Utc { .. } => timestamp.coordinated_seconds(now)?,
+            Timestamp::Utc { .. } => {
+                let (moment, count) = timestamp.placed(now)?;
+                match count {
+                    Count::Standard => leap_second_doubt = f64::from(LEAP_SECONDS_SINCE_1980),
+                    Count::From1970 => findings.push(warn(
+                        "UTC_seconds counts from 1970: SCTE 104 section 12.5.1 counts from 6 January 1980 with the leap seconds, so an injector would wait ten years. The judge reads it as the sender means it",
+                    )),
+                }
+                moment
+            }
             Timestamp::Vitc { .. } => {
                 let Some((second_of_day, _)) = self.timecode.filter(|(_, at)| now - at <= TIMECODE_AGE) else {
                     findings.push(warn("a VITC timestamp, and no timecode comes beside it to compare it with: the judge counts from the arrival"));
@@ -367,14 +388,24 @@ impl Judge {
             findings.push(warn(format!("the timestamp is {:.1} days from the time here: the judge counts from the arrival", (moment - now) / 86_400.0)));
             return None;
         }
-        Some(moment)
+        Some(Placed { moment, leap_second_doubt })
     }
 
-    /// Tells a splice with a timestamp whose moment is already over.
-    fn check_not_late(situation: &Situation, lead_time_milliseconds: u16, findings: &mut Vec<Finding>) {
+    /// Tells an order with a timestamp whose moment is already over. `refused`: an injector refuses it (a splice); a time_signal is sent as soon
+    /// as possible (section 9.8.1.1), so it is only told.
+    fn check_not_late(situation: &Situation, lead_time_milliseconds: u16, refused: bool, findings: &mut Vec<Finding>) {
         let late = situation.now - situation.reference - f64::from(lead_time_milliseconds) / 1000.0;
-        if situation.timed && late > LATE_TOLERANCE {
-            findings.push(refuse(result::TOO_LATE, format!("the order came {late:.1} s after the moment of its timestamp and pre-roll")));
+        if !situation.timed || late <= LATE_TOLERANCE {
+            return;
+        }
+        let words = format!("the order came {late:.1} s after the moment of its timestamp and pre-roll");
+        if situation.leap_second_doubt > 0.0 && late <= situation.leap_second_doubt + LATE_TOLERANCE {
+            // a sender that counts no leap seconds is this much early in our reading, and the judge cannot tell which it is
+            findings.push(warn(format!("{words}: it is late, or the sender leaves the {LEAP_SECONDS_SINCE_1980} leap seconds out of UTC_seconds (SCTE 104 section 12.5.1 counts them in)")));
+        } else if refused {
+            findings.push(refuse(result::TOO_LATE, words));
+        } else {
+            findings.push(warn(format!("{words}: an injector sends it as soon as it can")));
         }
     }
 
@@ -386,15 +417,16 @@ impl Judge {
                     findings.push(warn("a time_signal with no segmentation descriptor beside it marks no event (SCTE 35)"));
                 }
                 if *lead_time_milliseconds < SHORTEST_LEAD_TIME && *lead_time_milliseconds != 0 {
-                    findings.push(warn(format!("pre-roll {lead_time_milliseconds} ms is under {SHORTEST_LEAD_TIME} ms: a splicer may be too late")));
+                    findings.push(warn(format!("pre-roll {lead_time_milliseconds} ms is under {SHORTEST_LEAD_TIME} ms: a splicer may be too late (SCTE 104 names a shortest pre-roll only for a splice_request)")));
                 }
-                Self::check_not_late(situation, *lead_time_milliseconds, findings);
+                Self::check_not_late(situation, *lead_time_milliseconds, false, findings);
                 format!("TIME SIGNAL, PRE-ROLL {lead_time_milliseconds} MS")
             }
             Operation::Unknown { operation_identifier, data } => {
-                let result = if scte104::operation::is_known(*operation_identifier) { result::INVALID_MESSAGE_SYNTAX } else { result::UNKNOWN_OPERATION };
+                let known = scte104::operation::is_known(*operation_identifier);
                 let finding = warn(format!("operation {operation_identifier:#06X} ({} data bytes) is not one that this receiver knows, or its length is wrong", data.len()));
-                findings.push(Finding { result, ..finding });
+                // the answer names the operation that is not known (table 14-1)
+                findings.push(if known { Finding { result: result::INVALID_MESSAGE_SYNTAX, ..finding } } else { Finding { result: result::UNKNOWN_OPERATION, result_extension: *operation_identifier, ..finding } });
                 format!("OPERATION {operation_identifier:#06X}")
             }
             Operation::SpliceInsert(splice) => self.judge_splice(splice, situation, findings),
@@ -412,20 +444,18 @@ impl Judge {
         let duration_seconds = splice.break_duration_tenths as f64 / 10.0;
         let mut text = format!("{} #{}", kind.label(), splice.event_identifier);
         if matches!(kind, SpliceType::StartNormal | SpliceType::EndNormal) {
-            Self::check_not_late(situation, splice.lead_time_milliseconds, findings);
+            Self::check_not_late(situation, splice.lead_time_milliseconds, true, findings);
+            check_lead_time(kind, splice.lead_time_milliseconds, findings);
         }
         if kind.starts() {
             // a break with auto_return that has run its length is over: the splicer is back in the programme
             self.end_auto_return(now, 0.0);
             text.push_str(&format!(", {duration_seconds:.1} S{}", if splice.auto_return { ", AUTO RETURN" } else { "" }));
-            if kind == SpliceType::StartNormal && splice.lead_time_milliseconds < SHORTEST_LEAD_TIME {
-                findings.push(warn(format!("pre-roll {} ms is under {SHORTEST_LEAD_TIME} ms: a splicer needs 4 to 8 seconds to act on a normal splice", splice.lead_time_milliseconds)));
-            }
             if kind == SpliceType::StartImmediate && splice.lead_time_milliseconds != 0 {
-                findings.push(warn("a CUE OUT NOW takes effect at once: its pre-roll should be 0"));
+                findings.push(warn("a CUE OUT NOW takes effect at once: its pre-roll is not used (SCTE 104 section 9.3.1.1)"));
             }
             if splice.break_duration_tenths == 0 && splice.auto_return {
-                findings.push(refuse(result::BAD_SPLICE_PARAMETER, "auto_return is on but the break duration is 0: the splicer would return at once"));
+                findings.push(warn("auto_return is on but the break duration is 0: an injector sets auto_return only with a duration (SCTE 104 section 9.3.1.1), so the break ends only when a CUE IN arrives"));
             }
             if splice.break_duration_tenths == 0 && !splice.auto_return {
                 findings.push(warn("no duration and no auto_return: the break ends only when a CUE IN arrives"));
@@ -441,7 +471,7 @@ impl Judge {
                 event_identifier: splice.event_identifier,
                 started_at: if kind == SpliceType::StartNormal { reference + splice.lead_time_milliseconds as f64 / 1000.0 } else { now },
                 expected_seconds: (splice.break_duration_tenths > 0).then_some(duration_seconds),
-                auto_return: splice.auto_return,
+                auto_return: splice.auto_return && splice.break_duration_tenths > 0,
                 told_overdue: false,
             });
         } else if kind.ends() {
@@ -541,61 +571,6 @@ impl Judge {
     }
 }
 
-/// Judges the sub-segment fields of a segmentation descriptor. Which types have them is as in the text of SCTE 35 2023 that crate wbs-scte35 of the Tap follows.
-fn judge_sub_segments(sub_segments: SubSegments, type_identifier: u8, findings: &mut Vec<Finding>) {
-    if sub_segments.expected != 0 && sub_segments.number > sub_segments.expected {
-        findings.push(fail(format!("sub-segment {} of {}: the number is past the count", sub_segments.number, sub_segments.expected)));
-    }
-    if !matches!(type_identifier, 0x30 | 0x32 | 0x34 | 0x36 | 0x38 | 0x3A | 0x3C | 0x3E | 0x44 | 0x46) {
-        findings.push(warn(format!("sub-segment fields on segmentation type {type_identifier:#04X}: SCTE 35 gives them no meaning there")));
-    }
-}
-
-/// Judges an operation that adds something to the splice or the time signal before it. Gives its words for the log.
-fn judge_addition(addition: &Addition, situation: &Situation, findings: &mut Vec<Finding>) -> String {
-    if !situation.has_command && !matches!(addition, Addition::Proprietary(_)) {
-        findings.push(warn("a descriptor or a tier with no splice or time signal before it belongs to nothing"));
-    }
-    let wrong = |reason: String| refuse(result::INVALID_MESSAGE_SYNTAX, reason);
-    match addition {
-        Addition::Descriptor(insert) => {
-            if insert.descriptors().is_none() {
-                findings.push(wrong(format!("insert_descriptor says {} descriptors, and its {} bytes do not hold that many whole ones", insert.count, insert.images.len())));
-            }
-            format!("{} DESCRIPTORS", insert.count)
-        }
-        Addition::Tones(tones) => {
-            if !tones.are_valid() {
-                findings.push(wrong(format!("{} DTMF (dual-tone multi-frequency) keys: one to seven of 0 to 9, * and # fit in SCTE 35", tones.keys.len())));
-            }
-            format!("TONES {}", tones.keys.escape_ascii())
-        }
-        Addition::Availables(identifiers) => {
-            if identifiers.is_empty() {
-                findings.push(warn("an avail descriptor request with no provider_avail_id asks for nothing"));
-            }
-            format!("{} AVAIL DESCRIPTORS", identifiers.len())
-        }
-        Addition::Proprietary(proprietary) => format!("PROPRIETARY COMMAND {:#04X} OF {:#010X}", proprietary.command, proprietary.identifier),
-        Addition::Tier(tier) => {
-            if *tier > LARGEST_TIER {
-                findings.push(wrong(format!("tier {tier:#06X}: the field has 12 bits")));
-            }
-            format!("TIER {tier}")
-        }
-        Addition::Time(time) => {
-            if time.nanoseconds >= 1_000_000_000 {
-                findings.push(wrong(format!("TAI_ns is {}: a second has 1000000000 nanoseconds", time.nanoseconds)));
-            }
-            let difference = time.coordinated_seconds() - situation.now;
-            if difference.abs() > FARTHEST_CLOCK {
-                findings.push(warn(format!("the time descriptor is {difference:.1} s from the time here: the sender's clock or its UTC offset is wrong")));
-            }
-            "TIME DESCRIPTOR".into()
-        }
-    }
-}
-
 // ─── The generator ───
 
 /// A message that waits to go out: its bytes and how many sends are left.
@@ -662,19 +637,6 @@ pub(crate) fn clock_line(text: &str) -> String {
     format!("{} {text}", crate::tc_of(((wbs_common::now_seconds() % 86_400.0) * FPS as f64) as u64, st2110_40::Rate { numerator: 100, denominator: 1 }))
 }
 
-/// Reads the sub-segment fields of POST segment: both or none.
-fn sub_segments_of(body: &Map<String, Value>) -> Result<Option<SubSegments>, String> {
-    let (number, expected) = (body.get("sub_segment_number"), body.get("sub_segments_expected"));
-    if number.is_none() && expected.is_none() {
-        return Ok(None);
-    }
-    let small = |value: Option<&Value>| value.and_then(Value::as_u64).and_then(|number| u8::try_from(number).ok());
-    let (Some(number), Some(expected)) = (small(number), small(expected)) else {
-        return Err("segment.sub_segment_number and segment.sub_segments_expected: both, each a number 0 to 255".into());
-    };
-    Ok(Some(SubSegments { number, expected }))
-}
-
 impl Generator {
     fn note(&mut self, text: String) {
         self.log.push_front(clock_line(&text));
@@ -682,13 +644,21 @@ impl Generator {
     }
 
     /// Queues one message: it goes out REPEATS times, and one time on the connection to an injector if one is open. Why: every order of the generators goes through here.
-    fn send(&mut self, operations: Vec<Operation>, summary: String) {
-        self.orders.push((operations.clone(), summary.clone()));
-        self.message_number = self.message_number.wrapping_add(1);
-        let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number, Operation::SpliceNull) };
+    ///
+    /// The first operation is the order, and the others are what goes beside it: their words are put after the summary. A message that does not fit
+    /// in one packet is refused, and nothing is sent.
+    fn send(&mut self, operations: Vec<Operation>, mut summary: String) -> Result<(), String> {
+        let message = Message { operations, automation_system_index: self.automation_system_index, ..Message::of(self.message_number.wrapping_add(1), Operation::SpliceNull) };
+        scte_additions::check_fits(&message)?;
+        for words in message.operations.iter().skip(1).filter_map(scte_additions::label) {
+            summary.push_str(&format!(" + {words}"));
+        }
+        self.orders.push((message.operations.clone(), summary.clone()));
+        self.message_number = message.message_number;
         let udw = scte104::user_data_words(&message);
         self.pending.push_back(Pending { udw, sends_left: REPEATS, due: Instant::now() });
         self.note(summary);
+        Ok(())
     }
 
     fn new_event(&mut self) -> u32 {
@@ -698,6 +668,12 @@ impl Generator {
     }
 
     fn splice(&mut self, action: &str, duration_seconds: f64, lead_time_milliseconds: u16, auto_return: bool, event: Option<u32>) -> Result<(), String> {
+        self.splice_with(action, (duration_seconds, lead_time_milliseconds, auto_return), event, Vec::new())
+    }
+
+    /// Sends a splice with the operations that go beside it. `timing`: the length of the break in seconds, the pre-roll in milliseconds, auto_return.
+    fn splice_with(&mut self, action: &str, timing: (f64, u16, bool), event: Option<u32>, additions: Vec<Operation>) -> Result<(), String> {
+        let (duration_seconds, lead_time_milliseconds, auto_return) = timing;
         let (kind, starts) = match action {
             "cue_out" => (SpliceType::StartNormal, true),
             "cue_out_now" => (SpliceType::StartImmediate, true),
@@ -722,8 +698,14 @@ impl Generator {
             auto_return: starts && auto_return,
         };
         let summary = format!("SENT {} #{event_identifier}{}", kind.label(), if starts { format!(", {duration_seconds:.1} S") } else { String::new() });
-        self.send(vec![Operation::SpliceInsert(splice)], summary);
-        Ok(())
+        self.send([vec![Operation::SpliceInsert(splice)], additions].concat(), summary)
+    }
+
+    /// Sends a proprietary command: an order of its own (SCTE 104 section 9.8.8).
+    fn proprietary(&mut self, body: &Map<String, Value>) -> Result<(), String> {
+        let command = scte_additions::proprietary_of(body)?;
+        let summary = format!("SENT {}", scte_additions::label(&command).unwrap_or_default());
+        self.send(vec![command], summary)
     }
 
     fn segment(&mut self, body: &Map<String, Value>) -> Result<(), String> {
@@ -735,6 +717,9 @@ impl Generator {
             return Err(format!("segment.upid: {} bytes, at most {LONGEST_UPID}", upid.len()));
         }
         let cancel = body.get("cancel").and_then(Value::as_bool).unwrap_or(false);
+        // read before an event number is taken: a wrong addition sends nothing
+        let additions = scte_additions::additions_of(body, lead_time_milliseconds)?;
+        let sub_segments = scte_additions::sub_segments_of(body)?;
         let event_identifier = match body.get("event_identifier").and_then(Value::as_u64) {
             Some(given) => given as u32,
             // an end code uses the event of the start that it ends
@@ -756,12 +741,11 @@ impl Generator {
             no_regional_blackout: true,
             archive_allowed: true,
             device_restrictions: 3,
-            sub_segments: sub_segments_of(body)?,
+            sub_segments,
         };
         let name = scte104::segmentation_name(type_identifier);
         let summary = format!("SENT {}{} #{event_identifier}", if cancel { "CANCEL " } else { "" }, if name.is_empty() { format!("SEGMENTATION {type_identifier:#04X}") } else { name.to_string() });
-        self.send(vec![Operation::TimeSignal { lead_time_milliseconds }, Operation::Segmentation(segmentation)], summary);
-        Ok(())
+        self.send([vec![Operation::TimeSignal { lead_time_milliseconds }, Operation::Segmentation(segmentation)], additions].concat(), summary)
     }
 
     /// Runs the sequencer and the heartbeat. Why: the loop calls it each tick.
@@ -845,8 +829,13 @@ pub(crate) fn generator_post(body: &Map<String, Value>) -> Result<(), String> {
         let lead_time = splice.get("pre_roll_milliseconds").and_then(Value::as_u64).unwrap_or(4000).min(65535) as u16;
         let auto_return = splice.get("auto_return").and_then(Value::as_bool).unwrap_or(true);
         let event = splice.get("event_identifier").and_then(Value::as_u64).map(|number| number as u32);
+        let additions = scte_additions::additions_of(splice, lead_time)?;
         generator.enable = true;
-        generator.splice(action, duration, lead_time, auto_return, event)?;
+        generator.splice_with(action, (duration, lead_time, auto_return), event, additions)?;
+    }
+    if let Some(proprietary) = body.get("proprietary").and_then(Value::as_object) {
+        generator.enable = true;
+        generator.proprietary(proprietary)?;
     }
     if let Some(segment) = body.get("segment").and_then(Value::as_object) {
         generator.enable = true;
@@ -1165,6 +1154,7 @@ pub fn would_start(body: &Map<String, Value>) -> bool {
         || generator.get("heartbeat").and_then(Value::as_bool) == Some(true)
         || generator.contains_key("splice")
         || generator.contains_key("segment")
+        || generator.contains_key("proprietary")
         || generator.get("sequencer").and_then(|sequencer| sequencer.get("enable")).and_then(Value::as_bool) == Some(true)
 }
 
@@ -1185,6 +1175,10 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
     }
     Ok(status())
 }
+
+#[path = "scte_rules.rs"]
+mod rules;
+use rules::{check_lead_time, check_place, judge_addition, judge_sub_segments, Memory};
 
 #[cfg(test)]
 #[path = "scte_tests.rs"]

@@ -6,8 +6,10 @@
  *   M5041S SPLICE    the splice_insert orders: CUE OUT, CUE OUT NOW, CUE IN, CUE IN NOW, CANCEL, with the break length, the pre-roll and AUTO RETURN
  *   M5041T SIGNAL, M5041P PROGRAMME  a key for each trigger: a time_signal with a segmentation descriptor: the type (provider advertisement, placement opportunity, programme,
  *                    chapter, break, unscheduled event …), its length and the UPID (Unique Program Identifier)
- *   M5041B BREAKS    the break sequencer (a cue out for BREAK seconds, the cue in after them, again each EVERY seconds) and the HEARTBEAT (a splice_null each second)
- *   M5041R RECEIVER  joins a stream, reads each SCTE 104 packet and judges it: OK, WARN or FAIL, with the reasons; the break that is open and its clock
+ *   M5041B BREAKS    the break sequencer (a cue out for BREAK seconds, the cue in after them, again each EVERY seconds) and the HEARTBEAT (a splice_null each second);
+ *                    INJECTOR: the connection that sends each order to an injector too, SCTE 104 over TCP (Transmission Control Protocol)
+ *   M5041R RECEIVER  joins a stream, reads each SCTE 104 packet and judges it: OK, WARN or FAIL, with the reasons; the break that is open and its clock;
+ *                    TCP: the listener that waits for automation systems and judges their orders
  *
  * The controls (issue #287): a momentary order is a square push button cap with its word in silkscreen beside it; the provider AD START is a
  * large red mushroom button; every switch is an Elma knob (two positions OFF and ON, or a detent for each choice), turned by the one knob
@@ -42,6 +44,13 @@ export interface Scte {
     other_anc: { did: string; sdid: string; name: string; count: number }[]; error: string;
     break: { event_identifier: number; seconds_run: number; seconds_expected: number | null } | null; events: ScteEvent[];
   };
+  /** SCTE 104 over TCP (Transmission Control Protocol), the injector's end: it waits for automation systems. Missing from an Audio Tap of before it. */
+  listener?: {
+    enable: boolean; interface: string; port: number; listening: boolean; sessions: unknown[]; most_sessions: number;
+    messages: number; ok: number; warnings: number; faults: number; error: string;
+  };
+  /** SCTE 104 over TCP, the automation system's end: the orders of the generators go to an injector too. Missing from an Audio Tap of before it. */
+  connection?: { address: string; port: number; state: 'OFF' | 'OPENING' | 'OPEN'; sent: number; accepted: number; refused: number; unanswered: number; error: string; log: string[] };
 }
 
 const fresh = (): Scte => ({
@@ -78,7 +87,7 @@ class ScteState {
     if (shape !== this.shape) { this.shape = shape; this.emit(); }
   }
   /** Sends a change. The next poll shows the true state. */
-  set(change: { generator?: Record<string, unknown>; receiver?: Record<string, unknown> }): void {
+  set(change: { generator?: Record<string, unknown>; receiver?: Record<string, unknown>; listener?: Record<string, unknown>; connection?: Record<string, unknown> }): void {
     if (!this.online) return;
     void fetch(`${DAEMON}/api/scte`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })
       .then(async (response) => { if (response.ok) { this.reply = await response.json(); this.shape = ''; this.emit(); } })
@@ -202,6 +211,32 @@ function signalHtml(): string {
       `<label class="scte-field">${heading('UPID')}<input data-scte-text="upid" value="${escapeMarkup(choice.upid)}" maxlength="60" placeholder="AD-ID OR URN (OPTIONAL)" aria-label="UPID (Unique Program Identifier)"/></label>`);
 }
 
+/** An address field shows `address:port`, or nothing while no address is set. */
+const addressText = (address: string, port: number): string => (address ? `${address}:${port}` : '');
+
+/** The INJECTOR group of M5041B: the connection that sends each order of the generators to an injector too (SCTE 104 over TCP). */
+function injectorHtml(): string {
+  const connection = scte.reply.connection, off = !scte.online || !connection, idle = off ? ' ir-idle' : '';
+  const state = !scte.online ? 'NO TAP' : !connection ? 'NOT IN THIS TAP' : connection.error ? connection.error.toUpperCase() : `${connection.state}  ${connection.accepted} OK  ${connection.refused} REFUSED  ${connection.unanswered} LOST`;
+  const lampState = !connection ? '' : connection.error ? 'bad' : connection.state === 'OPEN' ? 'lit' : '';
+  return `<div class="wbs-mod-grp${idle}">${heading('INJECTOR')}<div class="scte-row scte-link">${lamp(lampState, 'Green while the connection to the injector is open. Red for a fault.')}
+      ${switchKnob('data-scte-connect', 'CONNECT', !!connection && connection.state !== 'OFF', 'Open the connection to the injector. It never opens by itself, and it does not come back after a fault.', off)}
+      <span class="scte-address scte-shown" data-scte-injector aria-label="Injector address and port" title="The injector or splicer. Set it through the API: POST /api/scte {connection: {address, port}}. The Tap keeps it.">${escapeMarkup((connection && addressText(connection.address, connection.port)) || 'NO ADDRESS')}</span></div>
+    <div class="scte-link-state" data-scte-injector-state title="${escapeMarkup(connection?.log[0] ?? '')}">${escapeMarkup(state)}</div></div>`;
+}
+
+/** The TCP group of M5041R: the listener that waits for automation systems and judges their orders (SCTE 104 over TCP). */
+function listenerHtml(): string {
+  const listener = scte.reply.listener, off = !scte.online || !listener, idle = off ? ' ir-idle' : '';
+  const state = !scte.online ? 'NO TAP' : !listener ? 'NOT IN THIS TAP' : listener.error ? listener.error.toUpperCase()
+    : `${listener.listening ? `${listener.sessions.length} OF ${listener.most_sessions} CONNECTED` : 'OFF'}  ${listener.messages} MESSAGES  ${listener.ok} OK  ${listener.warnings} WARN  ${listener.faults} FAIL`;
+  const lampState = !listener ? '' : listener.error ? 'bad' : listener.listening ? 'lit' : '';
+  return `<div class="wbs-mod-grp${idle}">${heading('TCP')}<div class="scte-row scte-link">${lamp(lampState, 'Green while the listener waits for automation systems. Red for a fault.')}
+      ${switchKnob('data-scte-listen', 'LISTEN', !!listener?.enable, 'Wait for automation systems on INTERFACE:PORT and judge their orders. It is off after each start of the Tap.', off)}
+      <span class="scte-address scte-shown" data-scte-interface aria-label="Listener interface and port" title="Where the listener waits (127.0.0.1: this computer only). Set it through the API: POST /api/scte {listener: {interface, port}}. The Tap keeps it.">${escapeMarkup((listener && addressText(listener.interface, listener.port)) || 'NO ADDRESS')}</span></div>
+    <div class="scte-link-state" data-scte-listener-state>${escapeMarkup(state)}</div></div>`;
+}
+
 /** The M5041B break sequencer and the heartbeat. */
 function breaksHtml(): string {
   const generator = scte.reply.generator, sequencer = generator.sequencer, idle = scte.online ? '' : ' ir-idle';
@@ -217,6 +252,7 @@ function breaksHtml(): string {
       ${selectorKnob('data-scte-sequence="break_seconds"', 'BREAK', [10, 15, 30, 60, 90, 120, 180], sequencer.break_seconds, seconds, 'Break length', !scte.online)}
       ${selectorKnob('data-scte-sequence="every_seconds"', 'EVERY', [30, 60, 120, 180, 300, 600, 900, 1800], sequencer.every_seconds, seconds, 'A break each EVERY seconds', !scte.online)}
     </div></div>
+    ${injectorHtml()}
     <div class="wbs-mod-grp${idle}">${heading('SENT')}</div>
     <div class="wbs-mod-grp scte-log${idle}" aria-label="Sent">${generator.log.slice(0, 5).map((line) => `<div>${escapeMarkup(line)}</div>`).join('') || '<div class="scte-none">NOTHING SENT</div>'}</div>
     <div class="wbs-mod-does">SCTE BREAKS</div></section>`;
@@ -238,6 +274,7 @@ function receiverHtml(): string {
       ${switchKnob('data-scte-rx="enable"', 'RECEIVE', receiver.enable, 'Join the stream and judge each SCTE 104 packet', !scte.online)}
       <input class="scte-address" data-scte-address value="${escapeMarkup(receiver.group ? `${receiver.group}:${receiver.port}` : '')}" aria-label="Group and port" title="The stream: group:port (this Tap's own generator is the default)" placeholder="GROUP:PORT"/>
       ${push(false, 'data-scte-rx="clear"', 'CLEAR', 'Forget the log and the counts', !scte.online)}</div></div>
+    ${listenerHtml()}
     <div class="wbs-mod-grp${idle} scte-counts">
       <span title="SCTE 104 messages judged (repeats not counted)">MESSAGES <b>${receiver.messages}</b></span><span title="Repeats of a message just judged">REPEATS <b>${receiver.repeats}</b></span>
       <span class="scte-ok" title="Messages with no finding">OK <b>${receiver.ok}</b></span><span class="scte-warn" title="Messages with a warning">WARN <b>${receiver.warnings}</b></span><span class="scte-fail" title="Messages with a fault">FAIL <b>${receiver.faults}</b></span>
@@ -343,6 +380,8 @@ export class ScteView {
       if (target.dataset.scteSequencer !== undefined) scte.set({ generator: { sequencer: { enable: on } } });
       if (target.dataset.scteHeartbeat !== undefined) scte.set({ generator: { heartbeat: on } });
       if (target.dataset.scteRx === 'enable') scte.set({ receiver: { enable: on } });
+      if (target.dataset.scteConnect !== undefined) scte.set({ connection: { connect: on } });
+      if (target.dataset.scteListen !== undefined) scte.set({ listener: { enable: on } });
       const sequence = target.dataset.scteSequence;
       if (sequence) scte.set({ generator: { sequencer: { [sequence]: Number(target.dataset.values!.split(',')[Number(target.value)]) } } });
       return;

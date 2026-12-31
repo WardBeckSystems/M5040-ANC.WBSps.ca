@@ -14,6 +14,9 @@
 //! - art.rs: the moving ASCII (American Standard Code for Information Interchange) art of the ART key.
 //! - scte.rs: the SCTE (Society of Cable Telecommunications Engineers) bucket: the generators of SCTE 104 triggers (M5041S, M5041T, M5041B) and the
 //!   receiver M5041R that judges them (/api/scte).
+//! - scte_rules.rs: the rules of the judge that need no memory of earlier messages, and the judge's memory (a part of scte.rs).
+//! - scte_additions.rs: what the generators send beside a splice or a time signal (descriptors, tones, avail identifiers, a tier, a time), and the
+//!   proprietary command.
 //! - scte_listener.rs, scte_connection.rs: SCTE 104 over TCP (Transmission Control Protocol), as the injector and as the automation system; scte_link.rs
 //!   is what both need of a connection.
 //! - plugin.rs: the plugin that connects the crate to the Tap host.
@@ -63,6 +66,7 @@ mod panels;
 pub mod plugin;
 mod receiver;
 mod scte;
+mod scte_additions;
 mod scte_connection;
 mod scte_link;
 mod scte_listener;

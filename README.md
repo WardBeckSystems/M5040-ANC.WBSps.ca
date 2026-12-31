@@ -601,6 +601,9 @@ With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK a
 | 5 | **BREAK** | Sets the length of each break, from 10 s to 3:00. It starts at 30 s. |
 | 6 | **EVERY** | Sets the time from one break to the next, from 30 s to 30:00. It starts at 2:00. |
 | 7 | **SENT** | Shows the last five messages. |
+| 8 | **CONNECT** | In INJECTOR. Opens or closes the connection to the injector. It never opens by itself, and it does not come back after a fault. |
+| 9 | **ADDRESS:PORT** | In INJECTOR. Shows the address of the injector or splicer. Set it through the API of the Audio Tap. The Tap keeps it. |
+| 10 | **Injector line** | In INJECTOR. Shows OFF, OPENING or OPEN, and how many orders the injector accepted, refused or did not answer. |
 
 #### How to test a splicer for a long time
 
@@ -619,6 +622,15 @@ With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK a
 3. Look at the count of messages on the splicer.
 
 **Result:** The splicer counts one message each second, and the programme does not change.
+
+#### How to send the orders to an injector too
+
+1. Read ADDRESS:PORT in INJECTOR. Make sure that it is the address of the injector.
+2. Turn CONNECT to ON.
+3. Wait for OPEN on the Injector line.
+4. Push CUE OUT on the M5041S.
+
+**Result:** The Injector line counts one more OK when the injector accepts the order.
 
 #### If something is wrong
 
@@ -649,6 +661,9 @@ The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this
 | 5 | **Counts** | Show MESSAGES, REPEATS, OK, WARN, FAIL and GAPS. GAPS are lost packets. |
 | 6 | **Break clock** | Shows IN PROGRAMME, or IN BREAK with the number of the event and its time. |
 | 7 | **Judged list** | Shows the last 12 messages with the result and the reason. |
+| 8 | **LISTEN** | In TCP. Waits for automation systems that send SCTE 104 over TCP, and judges their orders. It is OFF after each start. |
+| 9 | **INTERFACE:PORT** | In TCP. Shows where the listener waits. 127.0.0.1 is this computer only. Set it through the API of the Audio Tap. |
+| 10 | **Listener line** | In TCP. Shows how many automation systems are connected, and the messages with OK, WARN and FAIL. |
 
 #### How to check your own cue keys
 
@@ -667,6 +682,15 @@ The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this
 4. Read WARN and FAIL in the Counts, and the reasons in the Judged list.
 
 **Result:** Each message has a result, and a WARN or a FAIL tells you what to correct.
+
+#### How to check an automation system over TCP
+
+1. Read INTERFACE:PORT in TCP. Make sure that the automation system can reach that address.
+2. Turn LISTEN to ON.
+3. Ask the operator to connect and to run one break.
+4. Read the Listener line.
+
+**Result:** The line shows 1 OF 4 CONNECTED, and each order has OK, WARN or FAIL.
 
 #### If something is wrong
 
@@ -1274,35 +1298,61 @@ OK, WARN or FAIL, with the reasons on the line (hover it).
 
 | Finding | Verdict |
 |---|---|
-| ST 291 parity or checksum wrong; message not readable; `message_size` not the bytes; `protocol_version` not 0 | FAIL |
+| ST 291 parity or checksum wrong; message not readable; `message_size` not the bytes; `protocol_version` or `SCTE35_protocol_version` not 0 | FAIL |
+| a message that begins with an operation that only changes an order (a descriptor, a tier, a time): a message begins with an order | FAIL |
 | message number used again with other content inside 2 s | FAIL |
-| `auto_return` on with a 0 duration; segmentation UPID type and length disagree; segment number past the count | FAIL |
+| segmentation UPID type and length disagree; segment number past the count | FAIL |
 | a break 5 s past its duration with no CUE IN and no auto return (said once) | FAIL |
-| normal CUE OUT with a pre-roll under 4000 ms; CUE OUT NOW with a pre-roll; no duration and no auto return | WARN |
+| normal CUE OUT or CUE IN with a pre-roll under 4000 ms (the answer of an injector is 122, and it sends its message all the same) or 0; CUE OUT NOW with a pre-roll; no duration and no auto return; `auto_return` on with a 0 duration (it counts only with a duration) | WARN |
 | CUE OUT while a break is open; CUE IN with no open break; CUE IN naming another event; the break ran 2 s off its duration | WARN |
-| a timestamp whose moment, with the pre-roll, is over; a VITC (Vertical Interval Timecode) timestamp that is no time of day | FAIL |
+| a splice with a timestamp whose moment, with the pre-roll, is over by more than 18.5 s; a VITC (Vertical Interval Timecode) timestamp that is no time of day; `UTC_microseconds` over a second; a GPI (General Purpose Interface) edge that is not 0 or 1 | FAIL |
+| a UTC (Coordinated Universal Time) timestamp that counts from 1970 (read as the sender means it); a moment that is over by up to 18.5 s (late, or a sender without the 18 leap seconds); a `time_signal` whose moment is over | WARN |
 | a split message with a part missing, over 4096 bytes, or not finished in 1 s | FAIL |
-| a tier over 12 bits; DTMF (dual-tone multi-frequency) keys that SCTE 35 cannot carry; inserted descriptors that are not as many as their count; sub-segment number past the count | FAIL |
-| a timestamp that cannot be placed (a day or more away, VITC with no timecode in the stream, GPI (General Purpose Interface)): counted from the arrival | WARN |
-| a descriptor or a tier with no splice or time signal before it; a time descriptor over 30 s from the time here; sub-segment fields on a type that has none | WARN |
+| a tier over 12 bits; no DTMF (dual-tone multi-frequency) keys, over seven, or a key that is not 0 to 9, *, #, A to D; inserted descriptors that are not as many as their count; sub-segment number past the count | FAIL |
+| a timestamp that cannot be placed (a day or more away, VITC with no timecode in the stream, GPI): counted from the arrival | WARN |
+| a descriptor or a tier with no order before it; a time descriptor over 30 s from the time here, or after a proprietary command; DTMF keys A to D; tones that end longer before the splice than its pre-roll; sub-segment fields on a type that has none | WARN |
 | event number used before; CANCEL of an event never seen; unknown operation; `time_signal` with no descriptor; unknown segmentation type; an end with no start | WARN |
 
 Each message may be whole in one packet or split over several (ST 2010 payload descriptor 0x0C, 0x0E, 0x0A). The judge remembers at most 1024 events and 1024 open segments, each for a day; the oldest goes first, and `forgotten` counts those that went early. No CLEAR is needed.
 
 The receiver also counts messages, repeats, OK, WARN, FAIL and RTP sequence gaps, shows the open break and its clock, and lists the other DID / SDID that came on the stream. The judge (`rust/src/scte.rs` `Judge`) holds no socket and no clock: its tests run on messages.
 
-API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier", "sub_segment_number", "sub_segments_expected"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}, "listener": {"enable", "interface", "port", "clear"}, "connection": {"address", "port", "automation_system_index", "splice_process_identifier_index", "connect"}}`. An install profile that allows no transmitter refuses the generator's orders and the connection.
+API (application programming interface): `GET /api/scte`; `POST /api/scte` `{"generator": {"enable", "heartbeat", "splice": {"action": "cue_out|cue_out_now|cue_in|cue_in_now|cancel", "duration_seconds", "pre_roll_milliseconds", "auto_return", "event_identifier", "additions"}, "segment": {"type_identifier", "duration_seconds", "pre_roll_milliseconds", "upid", "cancel", "event_identifier", "sub_segment_number", "sub_segments_expected", "additions"}, "proprietary": {"identifier", "command", "data"}, "sequencer": {"enable", "break_seconds", "every_seconds", "pre_roll_milliseconds"}}, "receiver": {"enable", "group", "port", "clear"}, "listener": {"enable", "interface", "port", "clear"}, "connection": {"address", "port", "automation_system_index", "splice_process_identifier_index", "connect"}}`. An install profile that allows no transmitter refuses the generator's orders and the connection.
+
+### What the generators send beside an order
+
+A splice and a segment take `additions`, and each addition is one more operation in the same message, after its order (`rust/src/scte_additions.rs`). The faces do not show them; they are in the API only.
+
+| In `additions` | Operation | Refused |
+|---|---|---|
+| `"tier": 0 to 4095` | `insert_tier_data` 0x010F | over 12 bits |
+| `"avail_identifiers": [numbers of 32 bits]` | `insert_avail_descriptor_request_data` 0x010A | none, or over 255 |
+| `"tones": {"keys": "12*#", "pre_roll_tenths"}` | `insert_DTMF_descriptor_request_data` 0x0109. With no `pre_roll_tenths` the tones get the pre-roll of the order. | no key, over 7 keys, a key that is not 0 to 9, `*`, `#` or A to D |
+| `"descriptors": ["hexadecimal digits of one whole descriptor"]` | `insert_descriptor_request_data` 0x0108 | a descriptor whose second byte is not the number of bytes after it |
+| `"time": true` or `{"tai_seconds", "tai_nanoseconds", "utc_offset"}` | `insert_time_descriptor` 0x0110. `true` is the time here. | a billion nanoseconds or more, seconds over 48 bits |
+
+`"proprietary": {"identifier", "command", "data"}` in `generator` sends `proprietary_command_request_data` 0x010C as an order of its own: `identifier` is the 32-bit number of the maker, `command` is 0 to 255, `data` is hexadecimal digits.
+
+An unknown key in `additions` is refused. A message that does not fit in one ancillary packet (254 bytes) is refused: the generators send no split message. When a request is refused, nothing is sent and no event number is used. The sequencer and the heartbeat send no addition.
 
 ### SCTE 104 over TCP
 
-SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. They are in the API only; the faces do not show them yet. Neither setting is kept over a restart.
+SCTE 104 also has a session over TCP (Transmission Control Protocol), port 5167: `init_request`, `alive_request`, and an answer to each order. The module has both ends. The listener is the TCP group of the M5041R face (LISTEN), and the connection is the INJECTOR group of the M5041B face (CONNECT). Each face shows its address and does not set it: the addresses, the indexes and the listener's CLEAR are in the API only (the console takes no new native text field). `anc.json` keeps where the listener listens (`interface`, `port`) and which injector the connection names (`address`, `port` and the two indexes). It does not keep `enable` or `connect`: after each start the listener is off and the connection is closed.
 
 | End | Does |
 |---|---|
-| `listener` (the injector's end, `rust/src/scte_listener.rs`) | Waits for an automation system, answers it, and judges its orders with the rules above; a refused order gets the SCTE 104 result (121 bad parameter, 122 too late, 125 unknown operation …). It makes no SCTE 35 and splices nothing. **Off** until `enable`; on 127.0.0.1 until `interface` names the address of one interface (0.0.0.0 is refused). At most 4 connections, 4096 bytes a message, 120 s without a whole message. |
-| `connection` (the automation system's end, `rust/src/scte_connection.rs`) | Sends each order of the generators to an injector or a splicer too, and logs its answers. It opens only with `"connect": true`, and never again by itself: not after a fault, not after a restart. An order given while it is not open is not kept for later. An `alive_request` goes each 10 s; 5 s without an answer closes it. |
+| `listener` (the injector's end, `rust/src/scte_listener.rs`) | Waits for an automation system, answers it, and judges its orders with the rules above; each order gets an `inject_response` with the SCTE 104 result (121 bad parameter, 122 too late or pre-roll too small, 125 unknown operation with the operation in the result extension, 127 another version …). It makes no SCTE 35 and splices nothing, so it sends no `inject_complete_response` (section 9.6.3). One injector, named by the `DPI_PID_index` of `init_request`, has one automation system at a time: a second gets result 110. **Off** until `enable`; on 127.0.0.1 until `interface` names the address of one interface (0.0.0.0 is refused). At most 4 connections, 4096 bytes a message, 120 s without a whole message. |
+| `connection` (the automation system's end, `rust/src/scte_connection.rs`) | Sends each order of the generators to an injector or a splicer too, and logs its answers. It opens only with `"connect": true`, and never again by itself: not after a fault, not after a restart. An order given while it is not open is not kept for later. An `alive_request` goes each 10 s, and at once after an order with no answer in 5 s; 5 s without an answer to it closes the connection. |
 
-The text of the SCTE 104 standard could not be read. The layouts are as the captures and the dissector of [wireshark-scte](https://github.com/m1tk4/wireshark-scte) (MIT licence) have them; what is in no capture (`insert_descriptor`, `general_response`, split messages) is marked in the code. Not tried with a real injector, splicer or automation system.
+### What it rests on
+
+The layouts and the rules are checked against ANSI/SCTE 104 2023; each file names its tables and sections. The captures of [wireshark-scte](https://github.com/m1tk4/wireshark-scte) (MIT licence) are read by the tests. Not tried with a real injector, splicer or automation system.
+
+- **Time.** The seconds of `time()` and of a UTC timestamp count from 6 January 1980 with the leap seconds counted in (sections 12.4.1 and 12.5.1): 18 since 2017, a constant in `rust/wire/src/scte104/time.rs`. `UTC_microseconds` has steps of 256 microseconds. A count from 1970 is not in the standard; one capture has it, so the judge reads it as the sender means it and says WARN. Some senders leave the leap seconds out: the judge cannot tell that from an order that is 18 s late, so it says WARN and not FAIL up to there.
+- **The pre-roll** counts from the moment that the message is processed: the moment of its timestamp, or its arrival (sections 8.2.3.4 and 9.8.1.1). The shortest that is not 0 is 4000 ms, for a `splice_request` (section 12.3).
+- **What belongs to what.** A message begins with an order (`splice_request`, `splice_null`, `time_signal`, a proprietary command). Each descriptor, tier or time after it changes the order before it (sections 8.2.3.1 and 8.3.1, table 8-4).
+- **Not read from a standard:** the ST 2010 payload descriptor and split messages (as libklvanc has them), and the meaning of the fields of the time descriptor and of the DTMF keys in SCTE 35 (SCTE 104 names SCTE 35 for them).
+- **Kept as bytes:** `insert_audio_descriptor` 0x0111, `insert_audio_provisioning` 0x0112, `insert_alternate_break_duration` 0x0113 and the schedule, component and encryption operations. The optional `not_an_entry_flag` of a `splice_request` is read and not kept.
 
 ## Closed captions
 

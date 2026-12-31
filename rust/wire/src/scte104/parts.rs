@@ -9,8 +9,8 @@
 //! 0x08 the whole message   0x0C the first part   0x0E a part between   0x0A the last part
 //! ```
 //!
-//! Where this comes from: the text of ST 2010 could not be read, and no capture of a split message was found. The bits are as libklvanc has
-//! them (read for the fact only). The parts have no number, so a lost part shows only in the message_size, which the first part has.
+//! Where this comes from: the text of ST 2010 could not be read (ANSI/SCTE 104 2023 only names it, in its appendix C), and no capture of a
+//! split message was found. The bits are as libklvanc has them (read for the fact only). The parts have no number, so a lost part shows only in the message_size, which the first part has.
 
 use super::{DecodeError, DUPLICATE_BIT, MAXIMUM_MESSAGE_BYTES, MULTIPLE_OPERATION, PAYLOAD_DESCRIPTOR};
 

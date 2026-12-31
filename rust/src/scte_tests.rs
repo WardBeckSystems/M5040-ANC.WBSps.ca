@@ -45,6 +45,8 @@ fn the_judge_tells_what_is_wrong() {
     let mut judge = Judge::default();
     let short = judge.hear(&bytes(&cue(SpliceType::StartNormal, 5, 1000, 300, false)), true, 1.0).unwrap();
     assert!(short.reasons.iter().any(|reason| reason.contains("pre-roll 1000 ms")));
+    // the injector makes its message all the same and answers "pre-roll too small" (SCTE 104 section 9.3.1.2)
+    assert_eq!((short.verdict, short.result), (Verdict::Warn, result::TOO_LATE));
     let again = judge.hear(&bytes(&cue(SpliceType::StartNormal, 5, 4000, 300, false)), true, 10.0).unwrap();
     assert!(again.reasons.iter().any(|reason| reason.contains("was used before")));
     assert!(again.reasons.iter().any(|reason| reason.contains("still open")));
@@ -52,7 +54,8 @@ fn the_judge_tells_what_is_wrong() {
     let lonely = other.hear(&bytes(&cue(SpliceType::EndNormal, 9, 4000, 0, false)), true, 1.0).unwrap();
     assert_eq!(lonely.verdict, Verdict::Warn);
     let zero = other.hear(&bytes(&cue(SpliceType::StartNormal, 10, 4000, 0, true)), true, 2.0).unwrap();
-    assert_eq!(zero.verdict, Verdict::Fail);
+    assert_eq!((zero.verdict, zero.result), (Verdict::Warn, result::SUCCESS), "auto_return counts only with a duration");
+    assert!(other.tick(1000.0).is_none(), "and such a break has no length to be over");
     let damaged = other.hear(&bytes(&cue(SpliceType::StartNormal, 11, 4000, 300, false)), false, 3.0).unwrap();
     assert_eq!(damaged.verdict, Verdict::Fail);
     let nonsense = other.hear(&[1, 2, 3], true, 4.0).unwrap();
@@ -147,13 +150,23 @@ fn a_timestamp_moves_the_break_and_a_late_order_is_a_fault() {
     let now = 1_800_000_000.0;
     let at = |number: u8, timestamp| bytes(&Message { message_number: number, timestamp, ..cue(SpliceType::StartNormal, u32::from(number), 4000, 300, false) });
     let mut judge = Judge::default();
-    let ahead = judge.hear(&at(1, Timestamp::Utc { seconds: now as u32 + 60, microseconds: 0 }), true, now).unwrap();
+    let ahead = judge.hear(&at(1, Timestamp::of_coordinated(now + 60.0)), true, now).unwrap();
     assert_eq!(ahead.verdict, Verdict::Ok, "{:?}", ahead.reasons);
     assert_eq!(judge.break_state(now).unwrap().1, -64.0, "60 s and the pre-roll from now");
+    // a count from 1970 is read as the sender means it, and told
     let mut judge = Judge::default();
-    let late = judge.hear(&at(2, Timestamp::Utc { seconds: now as u32 - 10, microseconds: 0 }), true, now).unwrap();
+    let from_1970 = judge.hear(&at(9, Timestamp::Utc { seconds: now as u32 + 60, microseconds: 0 }), true, now).unwrap();
+    assert_eq!((from_1970.verdict, from_1970.result), (Verdict::Warn, result::SUCCESS));
+    assert!(from_1970.reasons[0].contains("counts from 1970"), "{:?}", from_1970.reasons);
+    assert_eq!(judge.break_state(now).unwrap().1, -64.0);
+    let mut judge = Judge::default();
+    let late = judge.hear(&at(2, Timestamp::of_coordinated(now - 30.0)), true, now).unwrap();
     assert_eq!((late.verdict, late.result), (Verdict::Fail, result::TOO_LATE));
-    assert!(late.reasons[0].contains("6.0 s after"), "{:?}", late.reasons);
+    assert!(late.reasons[0].contains("26.0 s after"), "{:?}", late.reasons);
+    // 6 s late: late, or a sender without the 18 leap seconds. The judge cannot tell, so it does not refuse
+    let doubt = judge.hear(&at(10, Timestamp::of_coordinated(now - 10.0)), true, now).unwrap();
+    assert_eq!((doubt.verdict, doubt.result), (Verdict::Warn, result::SUCCESS));
+    assert!(doubt.reasons[0].contains("leap seconds"), "{:?}", doubt.reasons);
     let old = judge.hear(&at(3, Timestamp::Utc { seconds: 1, microseconds: 0 }), true, now).unwrap();
     assert!(old.reasons[0].contains("days from the time here"));
     // the timecode of the stream places a VITC timestamp
@@ -166,7 +179,8 @@ fn a_timestamp_moves_the_break_and_a_late_order_is_a_fault() {
     assert_eq!(judge.break_state(now).unwrap().1, -64.0);
     assert_eq!(judge.hear(&at(6, Timestamp::Vitc { hours: 9, minutes: 59, seconds: 50, frames: 0 }), true, now).unwrap().result, result::TOO_LATE);
     assert_eq!(judge.hear(&at(7, Timestamp::Vitc { hours: 24, minutes: 0, seconds: 0, frames: 0 }), true, now).unwrap().result, result::INVALID_MESSAGE_SYNTAX);
-    assert!(judge.hear(&at(8, Timestamp::Gpi { number: 5, edge: 2 }), true, now).unwrap().reasons.iter().any(|reason| reason.contains("contact 5")));
+    assert!(judge.hear(&at(8, Timestamp::Gpi { number: 5, edge: 1 }), true, now).unwrap().reasons.iter().any(|reason| reason.contains("contact 5")));
+    assert_eq!(judge.hear(&at(11, Timestamp::Gpi { number: 5, edge: 2 }), true, now).unwrap().result, result::INVALID_MESSAGE_SYNTAX);
 }
 
 #[test]
@@ -200,7 +214,29 @@ fn the_operations_beside_a_splice_are_judged() {
     ] {
         assert_eq!(beside(bad.clone()).0, verdict, "{bad:?}");
     }
-    assert!(judged(vec![Operation::Addition(Addition::Tier(1))]).2.contains("belongs to nothing"));
+    // a message begins with an order (SCTE 104 section 8.2.3.1)
+    let alone = judged(vec![Operation::Addition(Addition::Tier(1))]);
+    assert!(alone.0 == Verdict::Fail && alone.2.contains("begins with operation 0x010F"), "{alone:?}");
+    // a proprietary command is an order of its own (table 8-4), so a tier may follow it, and a time descriptor should not
+    let command = || Operation::Addition(Addition::Proprietary(wbs_anc_wire::scte104::ProprietaryCommand { identifier: 1, command: 2, data: Vec::new() }));
+    assert_eq!(judged(vec![command()]).0, Verdict::Ok);
+    assert_eq!(judged(vec![command(), Operation::Addition(Addition::Tier(1))]).0, Verdict::Ok);
+    assert!(judged(vec![command(), Operation::Addition(Addition::Time(time))]).2.contains("belongs to a splice"));
+    // the keys A to D are in SCTE 104
+    assert_eq!(beside(Addition::Tones(Tones { lead_time_tenths: 15, keys: b"12AD".to_vec() })).0, Verdict::Warn);
+    // the tones end before the splice: 5 s of tones on a pre-roll of 4 s
+    let splice = |lead_time| Operation::SpliceInsert(SpliceInsert { splice_type: 1, event_identifier: 1, unique_program_identifier: 1, lead_time_milliseconds: lead_time, break_duration_tenths: 300, available_number: 0, availables_expected: 0, auto_return: true });
+    let tones = |tenths| Operation::Addition(Addition::Tones(Tones { lead_time_tenths: tenths, keys: b"12".to_vec() }));
+    assert_eq!(judged(vec![splice(4000), tones(40)]).0, Verdict::Ok);
+    assert!(judged(vec![splice(4000), tones(50)]).2.contains("the tones end 5000 ms before"));
+    // an operation that is not known is named in the answer (table 14-1)
+    let mut judge = Judge::default();
+    let unknown = judge.hear(&bytes(&Message { operations: vec![Operation::SpliceNull, Operation::Unknown { operation_identifier: 0x0111, data: vec![0] }], ..Message::of(1, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!((unknown.result, unknown.result_extension), (result::UNKNOWN_OPERATION, 0x0111));
+    let version = judge.hear(&bytes(&Message { protocol_version: 1, ..Message::of(2, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!(version.result, result::VERSION_MISMATCH);
+    let section_version = judge.hear(&bytes(&Message { scte35_protocol_version: 1, ..Message::of(3, Operation::SpliceNull) }), true, now).unwrap();
+    assert_eq!((section_version.verdict, section_version.result), (Verdict::Fail, result::INVALID_MESSAGE_SYNTAX));
 }
 
 #[test]
@@ -287,4 +323,91 @@ fn the_sequencer_cues_out_and_back_in() {
     generator.tick(at + Duration::from_millis(1));
     assert_eq!(generator.pending.len(), 2, "the cue in");
     assert!(generator.sequencer.cue_in_at.is_none());
+}
+
+#[test]
+fn the_generator_sends_each_addition_beside_its_order_and_reads_it_back() {
+    use wbs_anc_wire::scte104::{InsertDescriptor, ProprietaryCommand, TimeOfDay, Tones};
+    let body = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+    let mut generator = generator_state_for_test();
+    let additions = r#"{"tier": 12, "avail_identifiers": [1001, 4294967295], "tones": {"keys": "12*#"}, "descriptors": ["f0 04 57425350", "0008435545490000002A"],
+        "time": {"tai_seconds": 1800000037, "tai_nanoseconds": 500000000, "utc_offset": 37}}"#;
+    let request = body(&format!(r#"{{"additions": {additions}}}"#));
+    generator.splice_with("cue_out", (30.0, 4000, true), Some(7), scte_additions::additions_of(&request, 4000).unwrap()).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[0].udw).unwrap();
+    let beside = vec![
+        Addition::Tier(12),
+        Addition::Availables(vec![1001, u32::MAX]),
+        // the tones get the pre-roll of the splice: 4000 milliseconds are 40 tenths
+        Addition::Tones(Tones { lead_time_tenths: 40, keys: b"12*#".to_vec() }),
+        Addition::Descriptor(InsertDescriptor { count: 2, images: vec![0xF0, 4, b'W', b'B', b'S', b'P', 0, 8, b'C', b'U', b'E', b'I', 0, 0, 0, 42] }),
+        Addition::Time(TimeOfDay { seconds: 1_800_000_037, nanoseconds: 500_000_000, coordinated_universal_time_offset: 37 }),
+    ];
+    assert!(matches!(message.operations[0], Operation::SpliceInsert(_)), "the order is first");
+    assert_eq!(message.operations[1..], beside.iter().cloned().map(Operation::Addition).collect::<Vec<_>>());
+    assert!(generator.log[0].ends_with("SENT CUE OUT #7, 30.0 S + TIER 12 + 2 AVAIL + TONES 12*# + 2 DESCRIPTORS + TIME"), "{}", generator.log[0]);
+    assert_eq!(generator.orders[0].0, message.operations, "the connection to an injector gets the same");
+    let mut judge = Judge::default();
+    let event = judge.hear(&generator.pending[0].udw, true, 1_800_000_000.0).unwrap();
+    assert_eq!(event.verdict, Verdict::Ok, "{:?}", event.reasons);
+
+    // beside a time signal, after its segmentation descriptor
+    generator.segment(&body(r#"{"type_identifier": 48, "additions": {"tier": 4095, "time": true}}"#)).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[1].udw).unwrap();
+    assert!(matches!(message.operations[..], [Operation::TimeSignal { .. }, Operation::Segmentation(_), Operation::Addition(Addition::Tier(4095)), Operation::Addition(Addition::Time(_))]), "{message:?}");
+    let event = judge.hear(&generator.pending[1].udw, true, wbs_common::now_seconds()).unwrap();
+    assert_eq!(event.verdict, Verdict::Ok, "the time is the time here: {:?}", event.reasons);
+
+    // a proprietary command is an order of its own
+    generator.proprietary(&body(r#"{"identifier": 1234567, "command": 123, "data": "596F21"}"#)).unwrap();
+    let (message, _) = scte104::read_user_data_words(&generator.pending[2].udw).unwrap();
+    assert_eq!(message.operations, [Operation::Addition(Addition::Proprietary(ProprietaryCommand { identifier: 1_234_567, command: 123, data: b"Yo!".to_vec() }))]);
+    assert_eq!(judge.hear(&generator.pending[2].udw, true, 5.0).unwrap().verdict, Verdict::Ok);
+    assert!(would_start(&body(r#"{"generator": {"proprietary": {"identifier": 1, "command": 2}}}"#)));
+}
+
+#[test]
+fn the_generator_refuses_what_the_standard_forbids_and_sends_nothing() {
+    let body = |text: &str| serde_json::from_str::<Map<String, Value>>(text).unwrap();
+    let mut generator = generator_state_for_test();
+    for wrong in [
+        r#"{"tier": 4096}"#,
+        r#"{"tier": -1}"#,
+        r#"{"avail_identifiers": []}"#,
+        r#"{"avail_identifiers": [4294967296]}"#,
+        r#"{"avail_identifiers": 5}"#,
+        r#"{"tones": {"keys": ""}}"#,
+        r#"{"tones": {"keys": "12345678"}}"#,
+        r#"{"tones": {"keys": "12E"}}"#,
+        r#"{"tones": {"keys": "12", "pre_roll_tenths": 256}}"#,
+        r#"{"tones": "12"}"#,
+        r#"{"descriptors": []}"#,
+        r#"{"descriptors": ["F0"]}"#,
+        r#"{"descriptors": ["F00457425350FF"]}"#,
+        r#"{"descriptors": ["F0045742535"]}"#,
+        r#"{"descriptors": ["F0 04 57 42 53 ZZ"]}"#,
+        r#"{"time": false}"#,
+        r#"{"time": {"tai_seconds": 1, "tai_nanoseconds": 1000000000, "utc_offset": 37}}"#,
+        r#"{"time": {"tai_seconds": 281474976710656, "tai_nanoseconds": 0, "utc_offset": 37}}"#,
+        r#"{"time": {"tai_seconds": 1}}"#,
+        r#"{"teir": 1}"#,
+        r#"[1]"#,
+    ] {
+        let request = body(&format!(r#"{{"type_identifier": 48, "additions": {wrong}}}"#));
+        assert!(scte_additions::additions_of(&request, 4000).is_err(), "{wrong}");
+        assert!(generator.segment(&request).is_err(), "{wrong}");
+    }
+    for wrong in [r#"{"command": 1}"#, r#"{"identifier": 4294967296, "command": 1}"#, r#"{"identifier": 1, "command": 256}"#, r#"{"identifier": 1, "command": 1, "data": "ABC"}"#, r#"{"identifier": 1, "command": 1, "data": 5}"#] {
+        assert!(generator.proprietary(&body(wrong)).is_err(), "{wrong}");
+    }
+    // a message that does not fit in one packet
+    let long = format!(r#"{{"identifier": 1, "command": 1, "data": "{}"}}"#, "00".repeat(234));
+    assert!(generator.proprietary(&body(&long)).unwrap_err().contains("255 bytes"));
+    generator.proprietary(&body(&long.replacen("00", "", 1))).unwrap();
+    assert_eq!(generator.pending.len(), 1, "254 bytes fit, and nothing else was sent");
+    assert_eq!((generator.pending[0].udw.len(), generator.message_number, generator.next_event_identifier), (255, 1, 100), "no number was used by what was refused");
+    let many = body(r#"{"additions": {"avail_identifiers": [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56]}}"#);
+    let additions = scte_additions::additions_of(&many, 4000).unwrap();
+    assert!(generator.splice_with("cue_out", (30.0, 4000, true), Some(1), additions).unwrap_err().contains("one ancillary packet"));
+    assert_eq!(generator.pending.len(), 1);
 }

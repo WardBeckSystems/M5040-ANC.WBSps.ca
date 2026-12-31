@@ -1,7 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck Systems Ltd).
 //! The operations of SCTE (Society of Cable Telecommunications Engineers) 104 that add something to the splice or the time signal before
 //! them in the same message: descriptors, telephone tones, availability identifiers, an authorisation tier, a time of day. A proprietary
-//! command is here too.
+//! command is here too, and it is an order of its own.
 //!
 //! ```text
 //! insert_descriptor_request_data 0x0108:       descriptor_count (8), that many whole SCTE 35 descriptors: tag (8), length (8), bytes
@@ -12,9 +12,13 @@
 //! insert_time_descriptor 0x0110:               TAI_seconds (48), TAI_ns (32), UTC_offset (16)
 //! ```
 //!
-//! Where the layouts come from: the text of the standard could not be read. 0x0109, 0x010A, 0x010C, 0x010F and 0x0110 are as the captures
-//! and the dissector of m1tk4/wireshark-scte (MIT licence) have them, and the tests read those captures. 0x0108 is in no capture: it is from
-//! memory, and libklvanc (read for the fact only) has the same form.
+//! Where the layouts come from: ANSI/SCTE 104 2023. 0x0108: table 9-27 (each descriptor_image is a whole SCTE 35 descriptor with its length
+//! as its second byte, section 9.8.5.1). 0x0109: table 9-28. 0x010A: table 9-26. 0x010C: table 9-30. 0x010F: table 9-31. 0x0110: table 9-32.
+//! The captures of m1tk4/wireshark-scte (MIT licence) have all but 0x0108, and the tests read them.
+//!
+//! What each belongs to (table 8-4, sections 8.2.3.1 and 8.3.1): 0x0108, 0x0109, 0x010A, 0x010F and 0x0110 are "Supplemental": each
+//! changes the "Normal" request before it in the message, and a message may not begin with one. 0x010C is "Normal" (section 9.8.8): it is an
+//! order of its own. It is in this file because it is as rare as the others.
 
 use super::{operation, DecodeError, Reader};
 
@@ -54,9 +58,15 @@ impl Tones {
     /// The most keys that the SCTE 35 descriptor can hold: its count has three bits.
     pub const MOST_KEYS: usize = 7;
 
-    /// Tells if an SCTE 35 descriptor can carry the keys: at least one, at most seven, each `0` to `9`, `*` or `#`.
+    /// Tells if an SCTE 35 descriptor can carry the keys, as crate wbs-scte35 of the Tap reads SCTE 35: at least one, at most seven, each
+    /// `0` to `9`, `*` or `#`.
     pub fn are_valid(&self) -> bool {
         (1..=Self::MOST_KEYS).contains(&self.keys.len()) && self.keys.iter().all(|key| matches!(key, b'0'..=b'9' | b'*' | b'#'))
+    }
+
+    /// Tells if each key is one that SCTE 104 names (section 9.8.6.1): `0` to `9`, `*`, `#`, and also `A` to `D`.
+    pub fn are_keys_of_the_standard(&self) -> bool {
+        self.keys.iter().all(|key| matches!(key, b'0'..=b'9' | b'*' | b'#' | b'A'..=b'D'))
     }
 }
 
@@ -69,7 +79,8 @@ pub struct ProprietaryCommand {
     pub data: Vec<u8>,
 }
 
-/// One insert_time_descriptor: the sender's time of day in TAI (International Atomic Time), from 1970.
+/// One insert_time_descriptor: the sender's time of day in TAI (International Atomic Time), from 1970, as PTP (Precision Time Protocol) counts
+/// it. SCTE 104 gives the fields no meaning of its own: section 9.8.10.1 names the time_descriptor of SCTE 35, which was not read here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeOfDay {
     /// 48 bits.

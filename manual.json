@@ -838,6 +838,30 @@
           "match": [
             ".scte-log"
           ]
+        },
+        {
+          "name": "CONNECT",
+          "where": "In INJECTOR",
+          "does": "Opens or closes the connection to the injector. It never opens by itself, and it does not come back after a fault.",
+          "match": [
+            "[data-scte-connect]"
+          ]
+        },
+        {
+          "name": "ADDRESS:PORT",
+          "where": "In INJECTOR",
+          "does": "Shows the address of the injector or splicer. Set it through the API of the Audio Tap. The Tap keeps it.",
+          "match": [
+            "[data-scte-injector]"
+          ]
+        },
+        {
+          "name": "Injector line",
+          "where": "In INJECTOR",
+          "does": "Shows OFF, OPENING or OPEN, and how many orders the injector accepted, refused or did not answer.",
+          "match": [
+            "[data-scte-injector-state]"
+          ]
         }
       ],
       "tasks": [
@@ -860,6 +884,16 @@
             "Look at the count of messages on the splicer."
           ],
           "result": "The splicer counts one message each second, and the programme does not change."
+        },
+        {
+          "title": "send the orders to an injector too",
+          "steps": [
+            "Read ADDRESS:PORT in INJECTOR. Make sure that it is the address of the injector.",
+            "Turn CONNECT to ON.",
+            "Wait for OPEN on the Injector line.",
+            "Push CUE OUT on the M5041S."
+          ],
+          "result": "The Injector line counts one more OK when the injector accepts the order."
         }
       ],
       "faults": [
@@ -934,6 +968,30 @@
           "match": [
             ".scte-events"
           ]
+        },
+        {
+          "name": "LISTEN",
+          "where": "In TCP",
+          "does": "Waits for automation systems that send SCTE 104 over TCP, and judges their orders. It is OFF after each start.",
+          "match": [
+            "[data-scte-listen]"
+          ]
+        },
+        {
+          "name": "INTERFACE:PORT",
+          "where": "In TCP",
+          "does": "Shows where the listener waits. 127.0.0.1 is this computer only. Set it through the API of the Audio Tap.",
+          "match": [
+            "[data-scte-interface]"
+          ]
+        },
+        {
+          "name": "Listener line",
+          "where": "In TCP",
+          "does": "Shows how many automation systems are connected, and the messages with OK, WARN and FAIL.",
+          "match": [
+            "[data-scte-listener-state]"
+          ]
         }
       ],
       "tasks": [
@@ -956,6 +1014,16 @@
             "Read WARN and FAIL in the Counts, and the reasons in the Judged list."
           ],
           "result": "Each message has a result, and a WARN or a FAIL tells you what to correct."
+        },
+        {
+          "title": "check an automation system over TCP",
+          "steps": [
+            "Read INTERFACE:PORT in TCP. Make sure that the automation system can reach that address.",
+            "Turn LISTEN to ON.",
+            "Ask the operator to connect and to run one break.",
+            "Read the Listener line."
+          ],
+          "result": "The line shows 1 OF 4 CONNECTED, and each order has OK, WARN or FAIL."
         }
       ],
       "faults": [
