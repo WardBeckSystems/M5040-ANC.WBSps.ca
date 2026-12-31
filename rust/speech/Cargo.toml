@@ -1,7 +1,7 @@
 [package]
 name = "wbs-speech"
 description = "Speech to text in pure Rust: audio cut into phrases, OpenAI Whisper on candle, the rows of a caption. A library of the M5040C and the C303 captioners"
-version = "26.12.30"
+version = "26.12.31"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

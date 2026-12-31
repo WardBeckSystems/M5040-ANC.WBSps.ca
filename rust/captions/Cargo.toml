@@ -1,7 +1,7 @@
 [package]
 name = "wbs-captions"
 description = "The M5040C closed captioner: speech to text in pure Rust (OpenAI Whisper on candle), sent as timed ST 2110-40 ancillary data and CEA-608 captions"
-version = "26.12.30"
+version = "26.12.31"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
