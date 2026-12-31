@@ -27,7 +27,7 @@
 
 use serde_json::{Map, Value};
 use wbs_anc_wire::scte104::parts::MOST_BYTES_IN_A_PACKET;
-use wbs_anc_wire::scte104::{self, Addition, InsertDescriptor, Message, Operation, ProprietaryCommand, TimeOfDay, Tones, LARGEST_TIER};
+use wbs_anc_wire::scte104::{self, Addition, InsertDescriptor, Message, Operation, ProprietaryCommand, SubSegments, TimeOfDay, Tones, LARGEST_TIER};
 
 const NANOSECONDS_OF_A_SECOND: u64 = 1_000_000_000;
 
@@ -139,6 +139,19 @@ pub(crate) fn proprietary_of(body: &Map<String, Value>) -> Result<Operation, Str
         Some(given) => bytes_of(given.as_str().ok_or("proprietary.data: hexadecimal digits")?, "proprietary.data")?,
     };
     Ok(Operation::Addition(Addition::Proprietary(ProprietaryCommand { identifier, command, data })))
+}
+
+/// Reads the sub-segment fields of POST segment: both or none.
+pub(crate) fn sub_segments_of(body: &Map<String, Value>) -> Result<Option<SubSegments>, String> {
+    let (number, expected) = (body.get("sub_segment_number"), body.get("sub_segments_expected"));
+    if number.is_none() && expected.is_none() {
+        return Ok(None);
+    }
+    let small = |value: Option<&Value>| value.and_then(Value::as_u64).and_then(|number| u8::try_from(number).ok());
+    let (Some(number), Some(expected)) = (small(number), small(expected)) else {
+        return Err("segment.sub_segment_number and segment.sub_segments_expected: both, each a number 0 to 255".into());
+    };
+    Ok(Some(SubSegments { number, expected }))
 }
 
 /// Gives the words of an addition for the generator's log.
