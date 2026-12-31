@@ -465,12 +465,88 @@ fn the_chat_thread_removes_old_lines_when_it_starts() {
     assert!(path.starts_with(std::env::temp_dir()), "a test never touches the Tap's own transcript: {path:?}");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     append(&path, &line_of_age(wbs_common::now_seconds(), 31.0, "OLD FOR THE THREAD")).unwrap();
+    // The last removal was an hour ago, so the clock is trusted at the start.
+    std::fs::write(RemovalClock::kept_path(&path), format!("{}\n", wbs_common::now_seconds() - 3600.0)).unwrap();
     std::thread::spawn(chat_loop);
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::fs::read_to_string(&path).unwrap().contains("OLD FOR THE THREAD") {
         assert!(Instant::now() < deadline, "the old line is still there");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Gives a removal clock of one test whose last removal was at `last_removal`.
+fn removal_clock(folder: &Path, last_removal: Option<f64>) -> RemovalClock {
+    let path = folder.join("anc-chat.jsonl");
+    if let Some(seconds) = last_removal {
+        std::fs::write(RemovalClock::kept_path(&path), format!("{seconds}\n")).unwrap();
+    }
+    RemovalClock::read(&path)
+}
+
+/// Why: a Tap that starts with its clock set far ahead would remove every dated line, and that cannot be undone.
+#[test]
+fn a_clock_far_ahead_removes_nothing_and_is_trusted_after_an_even_hour() {
+    let (folder, path) = transcript_folder("clock-ahead");
+    let now = 1_800_000_000.0;
+    append(&path, &line_of_age(now, 1.0, "YESTERDAY")).unwrap();
+    let mut clock = removal_clock(&folder, Some(now));
+    let room = Mutex::new(Room::new("TEST".into()));
+    // The Tap starts and the clock reads one year later.
+    let ahead = now + 365.0 * 86_400.0;
+    clock.pass(&room, &path, ahead, 0.0);
+    clock.pass(&room, &path, ahead + 1800.0, 1800.0);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("YESTERDAY"), "kept while the clock is doubted");
+    // The network time sets it right: the proof starts over, and the line is one day old when it ends.
+    clock.pass(&room, &path, now + 1900.0, 1900.0);
+    clock.pass(&room, &path, now + 1900.0 + CLOCK_PROOF_SECONDS, 1900.0 + CLOCK_PROOF_SECONDS);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("YESTERDAY"), "kept: it is not 30 days old");
+    assert_eq!(std::fs::read_to_string(RemovalClock::kept_path(&path)).unwrap().trim().parse::<f64>().unwrap(), now + 1900.0 + CLOCK_PROOF_SECONDS, "the removal that was trusted is kept");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Why: the rule in one place: back, far ahead and unknown are doubted; a day later is trusted.
+#[test]
+fn the_removal_clock_trusts_a_day_and_doubts_a_jump() {
+    let (folder, _path) = transcript_folder("clock-rule");
+    let now = 1_800_000_000.0;
+    assert!(removal_clock(&folder, Some(now)).allows(now + 5.0, 0.0), "a restart soon after");
+    assert!(removal_clock(&folder, Some(now)).allows(now + CLOCK_FORWARD_LIMIT_SECONDS, 0.0), "a day and an hour");
+    assert!(!removal_clock(&folder, Some(now)).allows(now + CLOCK_FORWARD_LIMIT_SECONDS + 1.0, 0.0), "more than that");
+    assert!(!removal_clock(&folder, Some(now)).allows(now - CLOCK_STEP_SECONDS - 1.0, 0.0), "the clock went back");
+    std::fs::write(RemovalClock::kept_path(&folder.join("anc-chat.jsonl")), "NOT A TIME").unwrap();
+    assert!(!RemovalClock::read(&folder.join("anc-chat.jsonl")).allows(now, 0.0), "a time that cannot be read");
+    std::fs::remove_file(RemovalClock::kept_path(&folder.join("anc-chat.jsonl"))).unwrap();
+    let mut unknown = removal_clock(&folder, None);
+    assert!(!unknown.allows(now, 0.0), "no removal is known: a first start");
+    assert!(!unknown.allows(now + CLOCK_PROOF_SECONDS - 1.0, CLOCK_PROOF_SECONDS - 1.0), "the hour is not over");
+    assert!(unknown.allows(now + CLOCK_PROOF_SECONDS, CLOCK_PROOF_SECONDS), "an even hour");
+    // In one run: not due before a day, due and trusted after it, and doubted when the clock went back.
+    assert!(!unknown.allows(now + CLOCK_PROOF_SECONDS + 10.0, CLOCK_PROOF_SECONDS + 10.0));
+    let next_day = now + CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS;
+    assert!(unknown.allows(next_day, CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS));
+    assert!(!unknown.allows(next_day - 7200.0, CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS + 1.0), "back two hours");
+    // A sleep during the proof: the clock moved and the steady counter did not, so the hour starts again.
+    assert!(!unknown.allows(next_day + 7200.0, CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS + 2.0));
+    assert!(!unknown.allows(next_day + 7200.0 + CLOCK_PROOF_SECONDS - 5.0, 2.0 * CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS - 3.0));
+    assert!(unknown.allows(next_day + 7200.0 + CLOCK_PROOF_SECONDS, 2.0 * CLOCK_PROOF_SECONDS + PRUNE_EVERY_SECONDS + 2.0));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Why: an old line does go once the clock is trusted, and stays while it is doubted.
+#[test]
+fn a_doubted_clock_keeps_an_old_line_until_its_hour_is_over() {
+    let (folder, path) = transcript_folder("clock-proof");
+    let now = 1_800_000_000.0;
+    append(&path, &line_of_age(now, 31.0, "OLD")).unwrap();
+    let mut clock = removal_clock(&folder, None);
+    let room = Mutex::new(Room::new("TEST".into()));
+    clock.pass(&room, &path, now, 0.0);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("OLD"));
+    assert!(!RemovalClock::kept_path(&path).exists(), "no removal, so no time is kept");
+    clock.pass(&room, &path, now + CLOCK_PROOF_SECONDS, CLOCK_PROOF_SECONDS);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("OLD"));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Why: a line appended during a rewrite that did not hold the lock would be lost.
