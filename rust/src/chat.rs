@@ -50,7 +50,9 @@
 //! of the line's TIME) and into anc-chat.jsonl beside the log: the whole transcript, with no five-minute cap. The room
 //! keeps the last 200 lines in memory for the face. A line is kept 30 days (the owner, 2026-12-25): when the Tap
 //! starts, and once a day after, older lines are removed from anc-chat.jsonl and from memory (the panels' histories and
-//! their log too). The Tap's log has its own life and is not pruned here.
+//! their log too). A removal never follows a clock that jumped (RemovalClock): after a step back, more than a day and
+//! an hour forward, or a first start, the lines stay until the clock has run evenly for one hour. The Tap's log has its
+//! own life (its own rotation) and is not pruned here: the 30 days are for the transcript.
 //!
 //! Used by lib.rs (the API (Application Programming Interface), the devices list, the start), store.rs (the settings) and plugin.rs (the parameters).
 
@@ -87,6 +89,14 @@ const PRESENCE: Duration = Duration::from_secs(1);
 const RETENTION_SECONDS: f64 = 30.0 * 86_400.0;
 /// How often the old lines are removed. Why: a line stays at most one day past its 30, and the file is read once a day.
 const PRUNE_EVERY_SECONDS: f64 = 86_400.0;
+/// How far the clock may be ahead of the last removal and still be trusted: the day between two removals and one hour.
+/// Why: a clock that was set far ahead would remove every line, and a removed line cannot come back.
+const CLOCK_FORWARD_LIMIT_SECONDS: f64 = PRUNE_EVERY_SECONDS + 3600.0;
+/// How long a doubted clock must run evenly before a removal trusts it. Why: a clock that starts wrong is set right by
+/// the network time within minutes; a Tap that was off for a week reads a later time for good.
+const CLOCK_PROOF_SECONDS: f64 = 3600.0;
+/// How far the clock and the steady counter may part during the proof before the clock counts as set again.
+const CLOCK_STEP_SECONDS: f64 = 60.0;
 /// Held over each write of the transcript. Why: a line added while the file is rewritten must not be lost.
 static TRANSCRIPT: Mutex<()> = Mutex::new(());
 /// The (sender, sequence) pairs that a seat keeps to drop repeats. Why: a line repeats 10 times; 64 is more than enough.
@@ -506,8 +516,83 @@ fn prune_due(last: Option<f64>, now: f64) -> bool {
     last.is_none_or(|pruned| now < pruned || now - pruned >= PRUNE_EVERY_SECONDS)
 }
 
+/// Decides when the old lines may be removed, and never on a clock that jumped. Why: removal follows the machine's
+/// clock, and a removed line cannot come back (issue #1).
+///
+/// The clock is trusted when it reads no earlier than the last removal and at most a day and an hour after it. The time
+/// of the last removal is kept in a file beside the transcript, so that a Tap that starts with a wrong clock is caught
+/// too. A clock outside that (it went back, it is far ahead, the Tap was off, or no time is kept yet) is doubted: no
+/// line is removed until it has run evenly with the steady counter for one hour.
+pub(crate) struct RemovalClock {
+    /// The file that keeps the time of the last removal (UTC seconds, as text).
+    kept_in: PathBuf,
+    /// The clock at the last removal that was trusted. None: no time is kept, or it could not be read.
+    last_removal: Option<f64>,
+    /// The clock at the last look of this run. None: the Tap has just started.
+    last_look: Option<f64>,
+    /// A doubted clock: what it read, and what the steady counter read then.
+    doubted: Option<(f64, f64)>,
+}
+
+impl RemovalClock {
+    /// Gives the path of the file that keeps the time of the last removal: anc-chat.clock beside the transcript.
+    pub(crate) fn kept_path(transcript: &Path) -> PathBuf {
+        transcript.with_extension("clock")
+    }
+
+    /// Reads the time of the last removal that is kept beside `transcript`. A file that is not there or cannot be read
+    /// gives a clock that is doubted first.
+    pub(crate) fn read(transcript: &Path) -> RemovalClock {
+        let kept_in = RemovalClock::kept_path(transcript);
+        let last_removal = std::fs::read_to_string(&kept_in).ok().and_then(|text| text.trim().parse::<f64>().ok()).filter(|seconds| seconds.is_finite());
+        RemovalClock { kept_in, last_removal, last_look: None, doubted: None }
+    }
+
+    /// Tells if the old lines may be removed at `now` (the clock, UTC seconds), with `steady` the seconds of a counter
+    /// that no one can set. A removal is due as `prune_due` says; a doubted clock is looked at each time.
+    pub(crate) fn allows(&mut self, now: f64, steady: f64) -> bool {
+        if let Some((doubted_at, steady_at)) = self.doubted {
+            let parted = ((now - doubted_at) - (steady - steady_at)).abs();
+            if parted > CLOCK_STEP_SECONDS {
+                // Set again (or the machine slept): the proof starts over from what it reads now.
+                self.doubted = Some((now, steady));
+                return false;
+            }
+            if steady - steady_at < CLOCK_PROOF_SECONDS {
+                return false;
+            }
+        } else if !prune_due(self.last_look, now) {
+            return false;
+        } else if !self.last_removal.is_some_and(|last| (-CLOCK_STEP_SECONDS..=CLOCK_FORWARD_LIMIT_SECONDS).contains(&(now - last))) {
+            self.doubted = Some((now, steady));
+            wbs_log::warn("anc-chat", "the clock is not trusted yet (it went back, it is more than a day ahead of the last removal, or no removal is known): the old lines stay until it has run evenly for one hour");
+            return false;
+        }
+        self.doubted = None;
+        self.last_look = Some(now);
+        self.last_removal = Some(now);
+        true
+    }
+
+    /// Keeps the time of the last removal in its file. Why: the next start compares its clock with it.
+    fn keep(&self) {
+        let Some(last_removal) = self.last_removal else { return };
+        if let Err(error) = std::fs::write(&self.kept_in, format!("{last_removal}\n")) {
+            wbs_log::warn("anc-chat", &format!("could not keep the time of the removal in {}: {error}", self.kept_in.display()));
+        }
+    }
+
+    /// Removes the old lines everywhere when they are due and the clock is trusted. Why: the chat thread makes one call.
+    fn pass(&mut self, room: &Mutex<Room>, path: &Path, now: f64, steady: f64) {
+        if self.allows(now, steady) {
+            remove_old_everywhere(room, path, now);
+            self.keep();
+        }
+    }
+}
+
 /// Removes the lines past their 30 days everywhere that holds them: the transcript file, the room's memory, the
-/// panels' histories and the M5040R's log. Why: the chat thread makes one call.
+/// panels' histories and the M5040R's log. Why: the removal clock makes one call.
 fn remove_old_everywhere(room: &Mutex<Room>, path: &Path, now: f64) {
     remove_old_lines(room, path, now);
     crate::panels::remove_lines(now);
@@ -919,14 +1004,11 @@ pub(crate) fn chat_loop() {
     let mut last_tick = Instant::now();
     let mut last_presence: Option<Instant> = None;
     let mut last_scan: Option<Instant> = None;
-    let mut last_prune: Option<f64> = None;
+    let mut removal_clock = RemovalClock::read(&transcript_path());
+    let started = Instant::now();
     loop {
         // Old lines go while the room is off too: the 30 days run all the same.
-        let now = wbs_common::now_seconds();
-        if prune_due(last_prune, now) {
-            last_prune = Some(now);
-            remove_old_everywhere(room(), &transcript_path(), now);
-        }
+        removal_clock.pass(room(), &transcript_path(), wbs_common::now_seconds(), started.elapsed().as_secs_f64());
         // The MXL look runs while the room is off too: the seat menu lists the MXL flows.
         if last_scan.is_none_or(|scanned| scanned.elapsed() >= MXL_SCAN) {
             last_scan = Some(Instant::now());
