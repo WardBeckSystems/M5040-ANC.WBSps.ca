@@ -17,7 +17,7 @@ tokenizers = { version = "0.22", default-features = false, features = ["fancy-re
 rayon = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
-wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "153963198b82332b3c0b3254676baed70521850c" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
