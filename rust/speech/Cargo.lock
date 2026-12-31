@@ -1564,7 +1564,7 @@ dependencies = [
 [[package]]
 name = "wbs-log"
 version = "26.12.22"
-source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?rev=745043566f7f48c410e76eb58b85600eb1b9ca15#745043566f7f48c410e76eb58b85600eb1b9ca15"
+source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?rev=f330fde46c136f02f7dd2417459c80ca3eb22f76#f330fde46c136f02f7dd2417459c80ca3eb22f76"
 dependencies = [
  "serde_json",
 ]
