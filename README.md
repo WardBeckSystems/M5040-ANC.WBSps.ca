@@ -205,6 +205,479 @@ data flow on this machine), `@own` / `THIS TAP` (this Tap's own room), `NONE`, o
 stream. `/<sender>` after it (1 to 8 hex digits) keeps only that person's lines. My own address is
 `<my group>:5040/<my sender>` (`chat.addr`); it is the one to give the other people.
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+- M5040G ANC Generator
+- M5040R ANC Receiver
+- M5040T ANC Chat
+- M5040C ANC Closed Captioner
+- M5041S SCTE Splice
+- M5041T SCTE Signal
+- M5041P SCTE Programme
+- M5041B SCTE Breaks
+- M5041R SCTE Receiver
+
+### M5040G ANC Generator
+
+#### What it is for
+
+The M5040G sends ancillary data: small packets of text and time that travel beside the picture. Use it to give a receiver timecode, captions or metadata, or to test a receiver.
+
+#### How it works
+
+The Audio Tap makes one packet for each frame and sends it over the network as SMPTE ST 2110-40. It announces the stream over SAP (Session Announcement Protocol), so receivers can find it. TC, CC and META select what goes into the stream. METERS and ART put moving text in the place of the caption and the metadata.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Send lamp** | Lights while the module sends. |
+| 2 | **SEND** | Starts or stops the stream. It starts off. |
+| 3 | **TC** | Puts the timecode into the stream. It starts on. |
+| 4 | **CC** | Puts the caption into the stream, as CEA-608 captions. It starts on. |
+| 5 | **META** | Puts the metadata into the stream. It starts on. |
+| 6 | **METERS** | Sends the left and right main meters as text, from −42 to 0 dBFS, in the place of the caption and the metadata. |
+| 7 | **ART** | Sends moving figures made of letters in the place of the caption and the metadata. |
+| 8 | **TC100 UTC** | Shows the timecode that goes out, in UTC (Coordinated Universal Time). |
+| 9 | **CAPTION** | Shows the caption that goes out. Click it to type up to 32 characters. The Enter key keeps the text, and the Escape key does not. |
+| 10 | **METADATA** | Shows the metadata that goes out. Click it to type up to 255 characters. When it is empty, the name of the song that plays goes out. |
+
+#### How to send a caption to a receiver
+
+1. Make sure that CC is lit.
+2. Click CAPTION, type the text and push the Enter key.
+3. Push SEND until it lights.
+4. Select this stream on the receiver, such as the M5040R beside it.
+
+**Result:** The caption shows on the receiver.
+
+#### How to send the name of the song
+
+1. Make sure that META is lit.
+2. Click METADATA, delete the text and push the Enter key.
+3. Push SEND until it lights.
+4. Play music that has a title.
+
+**Result:** METADATA shows the title, and the receiver gets it.
+
+#### How to test a receiver with moving data
+
+1. Push METERS and SEND until both light.
+2. Play sound in the console.
+3. Look at the text on the receiver.
+
+**Result:** The text on the receiver moves with the sound.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The receiver gets no caption. | METERS or ART has the place of the caption. | Push METERS or ART so that its light goes out. |
+| The Send lamp lights, but the receiver finds nothing. | The receiver is on a different network, or the switch does not pass multicast. | Select the stream on the M5040R of this computer first, then check the network. |
+| The screens show NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M5040R ANC Receiver
+
+#### What it is for
+
+The M5040R reads the ancillary data of one stream. Use it to see the timecode, the caption and the metadata that a sender gives, and to check that the data is not damaged.
+
+#### How it works
+
+The Audio Tap joins the stream that you pick, and takes each ST 2110-40 packet apart. The screens show the newest values. The list shows each type of data by its two numbers, DID and SDID. The Tap also counts lost packets and damaged data.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **SOURCE** | Selects the stream. The list has the M5040G of this Tap and each stream that is found on the network. A pick also turns RECEIVE on. |
+| 2 | **Receive lamp** | Green while packets come. Red when there are errors. |
+| 3 | **RECEIVE** | Joins or leaves the stream. |
+| 4 | **TIMECODE** | Shows the timecode of the stream. |
+| 5 | **CAPTION** | Shows the caption of the stream. |
+| 6 | **METADATA** | Shows the metadata of the stream. |
+| 7 | **DID SDID list** | Shows the numbers of each type of data in the stream. |
+| 8 | **ERRORS** | Counts lost packets (SEQ), damaged words (PAR) and wrong sums (SUM). Click it to set all counts to zero. |
+
+#### How to read the data of a stream
+
+1. Click SOURCE and pick the stream.
+2. Look at the Receive lamp.
+3. Read TIMECODE, CAPTION and METADATA.
+
+**Result:** The lamp is green and the timecode runs.
+
+#### How to check a connection for errors
+
+1. Pick the stream at SOURCE.
+2. Click ERRORS to set the counts to zero.
+3. Wait for some minutes.
+4. Read ERRORS again.
+
+**Result:** All three counts stay at zero on a good connection.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The Receive lamp stays dark. | No packets come: the sender is off, or the network does not pass the multicast. | Turn the sender on. Try the M5040G (THIS TAP) to check this computer. |
+| SEQ goes up. | Packets get lost on the network. | Check the switch and the cable, and do not use Wi-Fi for this stream. |
+| CAPTION stays empty, but the timecode runs. | The sender does not send captions. | Read the DID SDID list: 61 / 01 is the type for captions. |
+| The screens show NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M5040T ANC Chat
+
+#### What it is for
+
+The M5040T lets up to six people write short lines to each other through ancillary data. Use it between two sites that have a media network, but no other way to talk.
+
+#### How it works
+
+The room has six seats. The first is you, and the other five listen to the other people. CHAT sends your name and your lines as ST 2110-40. Each person gives the others their ADDRESS, and types the addresses of the others into the seats. With MXL (Media eXchange Layer) lit, the room also works through shared memory. All people on the network can read the lines.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **CHAT** | Enters or leaves the room. The lamp above it lights while you are in the room. |
+| 2 | **MXL** | Also uses MXL flows. It stays dark when this Tap has no MXL library. |
+| 3 | **SEAT** | Selects the seat that ADDRESS shows: ME, or SEAT 2 to SEAT 6. |
+| 4 | **ADDRESS** | Shows the address of the selected seat. At ME it is your own address, which you give to the others. The usual port is 5040. |
+| 5 | **My name** | The first row of ROOM. Click it to type your name. |
+| 6 | **My line** | The place where you write. Click it, type up to 40 characters and push the Enter key to say the line. It also turns CHAT on. |
+| 7 | **Seats 2 to 6** | One row for each other person. Click a row to pick a stream or to type an address. Its lamp lights for 5 s after a new line. |
+| 8 | **Seat names** | The labels of the other people. Click one to type a name. |
+| 9 | **TRANSCRIPT** | Shows the last 12 lines. Your lines are green, and the others are red. |
+
+#### How to talk to a person at another site
+
+1. Click My name and type your name.
+2. Step SEAT to ME and read ADDRESS.
+3. Tell the other person this address, and ask for theirs.
+4. Click the row of seat 2 and select TYPE AN ADDRESS.
+5. Type the address of the other person.
+6. Click My line, type a line and push the Enter key.
+
+**Result:** Your line shows in green in TRANSCRIPT, and the answer shows in red.
+
+#### How to see who speaks
+
+1. Click each of the Seat names and type who sits there.
+2. Watch the lamps of the seats.
+
+**Result:** The lamp of a seat lights for 5 s when that person writes a line.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The other person does not see your lines. | Your address is not in a seat of the other person, or CHAT is off. | Push CHAT until it lights, and read ADDRESS to the other person again. |
+| MXL stays dark. | This Tap has no MXL library. | Work without it: the room uses the network. |
+| A stranger can read the lines. | The lines are open data on the network. | Do not write secrets in this room. |
+| The screens show NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M5040C ANC Closed Captioner
+
+#### What it is for
+
+The M5040C writes captions of the programme, from the speech in one flow. Use it to put captions on a programme that has none, or to have a text of what was said.
+
+#### How it works
+
+The Audio Tap listens to INPUT and changes the speech to text with a Whisper model on this computer. No sound leaves the computer. SEND gives the captions to the network as ST 2110-40. The captions also show on the chart of the M437. A line in green has come back as ancillary data, so it was really sent.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **INPUT** | Selects the flow with the speech. Without a pick, CAPTION uses the main bus. |
+| 2 | **INPUT lamp** | Lights when the input is above −50 dBFS. |
+| 3 | **WHISPER** | Shows the state: OFF, DOWNLOAD with a %, LOADING, LISTENING, WRITING, PICK AN INPUT or ERROR. |
+| 4 | **MODEL** | Selects the model: tiny, base or small. The list gives the size in MB. A larger model hears better and works harder. |
+| 5 | **LANGUAGE** | Selects the language that is spoken. |
+| 6 | **CAPTION** | Starts or stops the captions. It starts off. |
+| 7 | **SEND** | Sends the captions to the network as ST 2110-40. |
+| 8 | **CAPTIONS UTC** | Shows the captions of the last five minutes with their times. |
+| 9 | **CLEAR** | Takes the captions away, here and on the chart. |
+
+#### How to write captions of a programme
+
+1. Click INPUT and pick the flow with the speech.
+2. Click LANGUAGE and pick the spoken language.
+3. Push CAPTION until it lights.
+4. Wait until WHISPER shows LISTENING.
+5. Read CAPTIONS UTC.
+
+**Result:** Each phrase comes as a line with its time.
+
+#### How to send the captions to a receiver
+
+1. Push SEND until it lights.
+2. Select this stream at SOURCE of the M5040R.
+3. Look for green lines in CAPTIONS UTC.
+
+**Result:** Green lines have gone out and come back as ancillary data.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| WHISPER stays at DOWNLOAD. | The model comes from the internet the first time. | Wait, or pick a smaller model at MODEL. |
+| The captions are wrong when music plays. | The model hears the music and the speech together. | Pick a flow at INPUT that has only the microphone. |
+| The captions come late. | The computer is too slow for this model. | Pick a smaller model at MODEL. |
+| The screens show NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M5041S SCTE Splice
+
+#### What it is for
+
+The M5041S tells a splicer when to leave the programme and when to come back. Use it to start and end a commercial break by hand.
+
+#### How it works
+
+Each key makes a splice\_insert message of SCTE 104, the standard language between an automation system and a splicer. Each message goes out three times over ST 2110-40, 20 ms apart. The PRE-ROLL gives the splicer time to prepare: the splice happens that many seconds after the push. BREAK is the length that the message gives. With AUTO RETURN on, the splicer comes back by itself after that time.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Send lamp** | Green while the generator can send. It lights with your first message. Red for a fault. |
+| 2 | **EVENT** | Shows the number of the last cue out. |
+| 3 | **CUE OUT** | Leaves the programme after the PRE-ROLL, for the length of BREAK. |
+| 4 | **CUE OUT NOW** | Leaves the programme at once. |
+| 5 | **CUE IN** | Comes back to the programme after the PRE-ROLL. |
+| 6 | **CUE IN NOW** | Comes back to the programme at once. |
+| 7 | **CANCEL** | Cancels the last cue out, before it happens. |
+| 8 | **BREAK** | Sets the length of the break: 15 s, 30 s, 1:00, 1:30, 2:00, 3:00 or 5:00. It starts at 30 s. |
+| 9 | **PRE-ROLL** | Sets the time before the splice: NONE, 2, 4, 5 or 8 s. It starts at 4 s. The M5041T and the M5041P use it too. |
+| 10 | **AUTO RETURN** | ON: the splicer comes back by itself after BREAK. OFF: you must push CUE IN. It starts at ON. |
+
+#### How to start a break with an automatic return
+
+1. Turn BREAK to the length of the break.
+2. Turn PRE-ROLL to 4 S.
+3. Make sure that AUTO RETURN is ON.
+4. Push CUE OUT 4 seconds before the break must start.
+
+**Result:** The splicer leaves the programme after 4 s and comes back at the end of the break.
+
+#### How to end a live break by hand
+
+1. Turn AUTO RETURN to OFF.
+2. Push CUE OUT before the break.
+3. Push CUE IN 4 seconds before the programme must come back.
+
+**Result:** The splicer stays in the break until your CUE IN.
+
+#### How to stop a break that was a mistake
+
+1. Push CANCEL before the PRE-ROLL is over.
+2. Push CUE IN NOW when the break has already started.
+
+**Result:** The programme stays, or comes back at once.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The splicer does not react. | It does not listen to this stream. | Open the M5041R on the second tab, turn RECEIVE to ON and look for the message. |
+| The break starts too late. | PRE-ROLL moves the splice after the push. | Push CUE OUT earlier, or use CUE OUT NOW. |
+| The programme does not come back. | AUTO RETURN is OFF. | Push CUE IN, or CUE IN NOW. |
+| Nothing happens at a push. | The Audio Tap does not run. | Start the Ward-Beck Audio Tap. |
+
+### M5041T SCTE Signal
+
+#### What it is for
+
+The M5041T marks where advertisements start and end, and who may put them in. Use it when the system behind you replaces advertisements from these marks.
+
+#### How it works
+
+Each key makes a time\_signal message with one segmentation type. The PROVIDER keys are for the advertisements of the network, and the DISTRIBUTOR keys for those of the local station. A type key sends at once and stays lit. Each message goes out three times over ST 2110-40, 20 ms apart. The PRE-ROLL of the M5041S sets how long before the moment the message comes.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **SEND** | Sends the lit type again. |
+| 2 | **CANCEL** | Cancels the event of the lit type. |
+| 3 | **PROVIDER AD START** | The red mushroom key. Marks the start of an advertisement of the network. It is the lit type at the start. |
+| 4 | **PROVIDER keys** | AD END, PLACEMENT START, PLACEMENT END, PROMO START and PROMO END of the network. A placement is a place that can hold several advertisements. |
+| 5 | **DISTRIBUTOR keys** | AD START, AD END, PLACEMENT START and PLACEMENT END of the local station. |
+| 6 | **LENGTH** | Sets the length that the message gives, from 15 s to 60:00, or NOT TOLD. It starts at 30 s. The M5041P uses it too. |
+
+#### How to mark one advertisement of the network
+
+1. Turn LENGTH to the length of the advertisement.
+2. Push PROVIDER AD START, one PRE-ROLL before it starts.
+3. Push AD END of the PROVIDER keys, one PRE-ROLL before it ends.
+
+**Result:** The system behind you knows the start, the end and the length.
+
+#### How to give a local station room for its advertisements
+
+1. Turn LENGTH to the length of the room.
+2. Push PLACEMENT START of the DISTRIBUTOR keys.
+3. Push PLACEMENT END of the DISTRIBUTOR keys when the room ends.
+
+**Result:** The local station can fill the time between the two marks.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The advertisement is not replaced. | The receiver expects a different type. | Ask which type it uses. Then push that key, PROVIDER or DISTRIBUTOR. |
+| A push sent the wrong type. | A type key sends at once. | Push CANCEL while that key is lit. |
+| The receiver says that there is no length. | LENGTH is at NOT TOLD. | Turn LENGTH to the correct time, then push SEND. |
+
+### M5041P SCTE Programme
+
+#### What it is for
+
+The M5041P marks the programme itself: its start and end, its chapters and its breaks. Use it so that a recorder or a replay service knows where each programme begins.
+
+#### How it works
+
+Each key makes a time\_signal message with one segmentation type, sends it at once and stays lit. Each message goes out three times over ST 2110-40, 20 ms apart. The UPID (Unique Program Identifier) names the programme in the message. LENGTH is on the M5041T, and PRE-ROLL is on the M5041S: both also count here.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **SEND** | Sends the lit type again. |
+| 2 | **CANCEL** | Cancels the event of the lit type. |
+| 3 | **PROGRAM keys** | START, END, EARLY TERMINATION (it ends before its time) and RESUMPTION (it goes on after a stop). |
+| 4 | **CHAPTER keys** | START and END of a part of the programme. |
+| 5 | **BREAK keys** | START and END of a break in the programme. |
+| 6 | **UNSCHEDULED keys** | START and END of an event that was not planned, such as news. |
+| 7 | **IDENTIFICATION** | Names the content that plays now, with its UPID. |
+| 8 | **UPID** | Takes the identity of the programme, up to 60 characters. It can stay empty. |
+
+#### How to mark the start and the end of a programme
+
+1. Click UPID and type the identity of the programme.
+2. Push START of the PROGRAM keys when the programme begins.
+3. Push END of the PROGRAM keys when it ends.
+
+**Result:** The receiver knows the identity, the start and the end of the programme.
+
+#### How to mark news that breaks into a programme
+
+1. Push START of the UNSCHEDULED keys when the news begins.
+2. Push END of the UNSCHEDULED keys when it is over.
+3. Push RESUMPTION of the PROGRAM keys when the programme goes on.
+
+**Result:** The replay service can leave the news out of the programme.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The receiver puts two programmes together. | The first programme has no END. | Push END, then push START for the next programme. |
+| The receiver shows an old identity. | UPID still has the text of the last programme. | Type the new UPID before you push START. |
+| The mark comes too late. | The PRE-ROLL of the M5041S is added to your push. | Turn PRE-ROLL to NONE, or push earlier. |
+
+### M5041B SCTE Breaks
+
+#### What it is for
+
+The M5041B makes breaks by itself, again and again. Use it to test a splicer for hours without a person at the keys.
+
+#### How it works
+
+With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK and sends a cue in. It starts again each EVERY seconds. HEARTBEAT sends an empty message each second, so that the splicer knows that the connection lives. The sequence runs in the Tap, also when you close the page.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Sequence lamp** | Green while SEQUENCE is on. Red while a break runs. |
+| 2 | **State screen** | Shows OFF, NEXT IN with the seconds, IN BREAK with the seconds, or NO TAP. |
+| 3 | **SEQUENCE** | Starts or stops the breaks. It starts at OFF. |
+| 4 | **HEARTBEAT** | Sends an empty message each second. It starts at OFF. |
+| 5 | **BREAK** | Sets the length of each break, from 10 s to 3:00. It starts at 30 s. |
+| 6 | **EVERY** | Sets the time from one break to the next, from 30 s to 30:00. It starts at 2:00. |
+| 7 | **SENT** | Shows the last five messages. |
+
+#### How to test a splicer for a long time
+
+1. Turn BREAK to 15 S.
+2. Turn EVERY to 1:00.
+3. Turn HEARTBEAT to ON.
+4. Turn SEQUENCE to ON.
+5. Look at the splicer and at SENT.
+
+**Result:** The splicer goes into a break each minute and comes back after 15 s.
+
+#### How to check that the connection lives
+
+1. Turn SEQUENCE to OFF.
+2. Turn HEARTBEAT to ON.
+3. Look at the count of messages on the splicer.
+
+**Result:** The splicer counts one message each second, and the programme does not change.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| Breaks happen in a programme that is on the air. | SEQUENCE is on. It also runs without a page. | Turn SEQUENCE to OFF, then push CUE IN NOW on the M5041S. |
+| The breaks follow without programme between them. | EVERY is not longer than BREAK. | Turn EVERY up, or turn BREAK down. |
+| The State screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M5041R SCTE Receiver
+
+#### What it is for
+
+The M5041R listens to SCTE 104 messages and judges each one. Use it to find out why a splicer did not react, or to check an automation system before a show.
+
+#### How it works
+
+The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this same Tap. It reads each message and says OK, WARN or FAIL. WARN is a message that can work but is not good practice, such as a PRE-ROLL below 4 s. FAIL is damaged data. A repeat of a message is counted, but not judged again.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Receive lamp** | Green while packets come. Red for a fault. |
+| 2 | **RECEIVE** | Joins or leaves the stream. It starts at OFF. |
+| 3 | **GROUP:PORT** | Takes the address of the stream. When you type an address, RECEIVE goes to ON. |
+| 4 | **CLEAR** | Empties the list and sets the counts to zero. |
+| 5 | **Counts** | Show MESSAGES, REPEATS, OK, WARN, FAIL and GAPS. GAPS are lost packets. |
+| 6 | **Break clock** | Shows IN PROGRAMME, or IN BREAK with the number of the event and its time. |
+| 7 | **Judged list** | Shows the last 12 messages with the result and the reason. |
+
+#### How to check your own cue keys
+
+1. Leave GROUP:PORT at its start value.
+2. Turn RECEIVE to ON.
+3. Go to the first tab and push CUE OUT on the M5041S.
+4. Come back and read the Judged list.
+
+**Result:** The list shows the cue out with OK, and the Break clock shows IN BREAK.
+
+#### How to check an automation system
+
+1. Click GROUP:PORT and type the address of the stream.
+2. Push CLEAR.
+3. Ask the operator to run one break.
+4. Read WARN and FAIL in the Counts, and the reasons in the Judged list.
+
+**Result:** Each message has a result, and a WARN or a FAIL tells you what to correct.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The Receive lamp stays dark. | No packets come from this address. | Check GROUP:PORT, and make sure that the sender runs. |
+| The list warns that the pre-roll is short. | The message came less than 4 s before the splice. | Set the PRE-ROLL of the sender to 4 s or more. |
+| The list warns about a cue in without a cue out. | The receiver started in the middle of a break. | Push CLEAR and wait for the next break. |
+| FAIL goes up. | The data has damage: wrong parity, sum or size. | Look at GAPS. Check the network, then the sender. |
+<!-- /made:manual -->
+
 ## Front
 
 <!-- made:front -->

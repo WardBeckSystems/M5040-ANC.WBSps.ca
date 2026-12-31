@@ -1,0 +1,985 @@
+{
+  "modules": [
+    {
+      "model": "M5040G",
+      "name": "ANC Generator",
+      "purpose": "The M5040G sends ancillary data: small packets of text and time that travel beside the picture. Use it to give a receiver timecode, captions or metadata, or to test a receiver.",
+      "works": "The Audio Tap makes one packet for each frame and sends it over the network as SMPTE ST 2110-40. It announces the stream over SAP (Session Announcement Protocol), so receivers can find it. TC, CC and META select what goes into the stream. METERS and ART put moving text in the place of the caption and the metadata.",
+      "controls": [
+        {
+          "name": "Send lamp",
+          "does": "Lights while the module sends.",
+          "match": [
+            ".anc-lamp"
+          ]
+        },
+        {
+          "name": "SEND",
+          "does": "Starts or stops the stream. It starts off.",
+          "match": [
+            "[data-anc-gen=\"enable\"]"
+          ]
+        },
+        {
+          "name": "TC",
+          "does": "Puts the timecode into the stream. It starts on.",
+          "match": [
+            "[data-anc-gen=\"tc\"]"
+          ]
+        },
+        {
+          "name": "CC",
+          "does": "Puts the caption into the stream, as CEA-608 captions. It starts on.",
+          "match": [
+            "[data-anc-gen=\"cc\"]"
+          ]
+        },
+        {
+          "name": "META",
+          "does": "Puts the metadata into the stream. It starts on.",
+          "match": [
+            "[data-anc-gen=\"meta\"]"
+          ]
+        },
+        {
+          "name": "METERS",
+          "does": "Sends the left and right main meters as text, from −42 to 0 dBFS, in the place of the caption and the metadata.",
+          "match": [
+            "[data-anc-gen=\"meters\"]"
+          ]
+        },
+        {
+          "name": "ART",
+          "does": "Sends moving figures made of letters in the place of the caption and the metadata.",
+          "match": [
+            "[data-anc-gen=\"art\"]"
+          ]
+        },
+        {
+          "name": "TC100 UTC",
+          "does": "Shows the timecode that goes out, in UTC (Coordinated Universal Time).",
+          "match": [
+            "[data-title=\"TC100 UTC\"]"
+          ]
+        },
+        {
+          "name": "CAPTION",
+          "does": "Shows the caption that goes out. Click it to type up to 32 characters. The Enter key keeps the text, and the Escape key does not.",
+          "match": [
+            "[data-anc-edit=\"caption\"]"
+          ]
+        },
+        {
+          "name": "METADATA",
+          "does": "Shows the metadata that goes out. Click it to type up to 255 characters. When it is empty, the name of the song that plays goes out.",
+          "match": [
+            "[data-anc-edit=\"text\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "send a caption to a receiver",
+          "steps": [
+            "Make sure that CC is lit.",
+            "Click CAPTION, type the text and push the Enter key.",
+            "Push SEND until it lights.",
+            "Select this stream on the receiver, such as the M5040R beside it."
+          ],
+          "result": "The caption shows on the receiver."
+        },
+        {
+          "title": "send the name of the song",
+          "steps": [
+            "Make sure that META is lit.",
+            "Click METADATA, delete the text and push the Enter key.",
+            "Push SEND until it lights.",
+            "Play music that has a title."
+          ],
+          "result": "METADATA shows the title, and the receiver gets it."
+        },
+        {
+          "title": "test a receiver with moving data",
+          "steps": [
+            "Push METERS and SEND until both light.",
+            "Play sound in the console.",
+            "Look at the text on the receiver."
+          ],
+          "result": "The text on the receiver moves with the sound."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The receiver gets no caption.",
+          "cause": "METERS or ART has the place of the caption.",
+          "remedy": "Push METERS or ART so that its light goes out."
+        },
+        {
+          "sign": "The Send lamp lights, but the receiver finds nothing.",
+          "cause": "The receiver is on a different network, or the switch does not pass multicast.",
+          "remedy": "Select the stream on the M5040R of this computer first, then check the network."
+        },
+        {
+          "sign": "The screens show NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5040R",
+      "name": "ANC Receiver",
+      "purpose": "The M5040R reads the ancillary data of one stream. Use it to see the timecode, the caption and the metadata that a sender gives, and to check that the data is not damaged.",
+      "works": "The Audio Tap joins the stream that you pick, and takes each ST 2110-40 packet apart. The screens show the newest values. The list shows each type of data by its two numbers, DID and SDID. The Tap also counts lost packets and damaged data.",
+      "controls": [
+        {
+          "name": "SOURCE",
+          "does": "Selects the stream. The list has the M5040G of this Tap and each stream that is found on the network. A pick also turns RECEIVE on.",
+          "match": [
+            "[data-anc-src]"
+          ]
+        },
+        {
+          "name": "Receive lamp",
+          "does": "Green while packets come. Red when there are errors.",
+          "match": [
+            ".anc-lamp"
+          ]
+        },
+        {
+          "name": "RECEIVE",
+          "does": "Joins or leaves the stream.",
+          "match": [
+            "[data-anc-rx=\"enable\"]"
+          ]
+        },
+        {
+          "name": "TIMECODE",
+          "does": "Shows the timecode of the stream.",
+          "match": [
+            "[data-title=\"TIMECODE\"]"
+          ]
+        },
+        {
+          "name": "CAPTION",
+          "does": "Shows the caption of the stream.",
+          "match": [
+            "[data-title=\"CAPTION\"]"
+          ]
+        },
+        {
+          "name": "METADATA",
+          "does": "Shows the metadata of the stream.",
+          "match": [
+            "[data-title=\"METADATA\"]"
+          ]
+        },
+        {
+          "name": "DID SDID list",
+          "does": "Shows the numbers of each type of data in the stream.",
+          "match": [
+            ".anc-dids",
+            "[data-title^=\"DID\"]"
+          ]
+        },
+        {
+          "name": "ERRORS",
+          "does": "Counts lost packets (SEQ), damaged words (PAR) and wrong sums (SUM). Click it to set all counts to zero.",
+          "match": [
+            "[data-anc-clear]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "read the data of a stream",
+          "steps": [
+            "Click SOURCE and pick the stream.",
+            "Look at the Receive lamp.",
+            "Read TIMECODE, CAPTION and METADATA."
+          ],
+          "result": "The lamp is green and the timecode runs."
+        },
+        {
+          "title": "check a connection for errors",
+          "steps": [
+            "Pick the stream at SOURCE.",
+            "Click ERRORS to set the counts to zero.",
+            "Wait for some minutes.",
+            "Read ERRORS again."
+          ],
+          "result": "All three counts stay at zero on a good connection."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The Receive lamp stays dark.",
+          "cause": "No packets come: the sender is off, or the network does not pass the multicast.",
+          "remedy": "Turn the sender on. Try the M5040G (THIS TAP) to check this computer."
+        },
+        {
+          "sign": "SEQ goes up.",
+          "cause": "Packets get lost on the network.",
+          "remedy": "Check the switch and the cable, and do not use Wi-Fi for this stream."
+        },
+        {
+          "sign": "CAPTION stays empty, but the timecode runs.",
+          "cause": "The sender does not send captions.",
+          "remedy": "Read the DID SDID list: 61 / 01 is the type for captions."
+        },
+        {
+          "sign": "The screens show NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5040T",
+      "name": "ANC Chat",
+      "purpose": "The M5040T lets up to six people write short lines to each other through ancillary data. Use it between two sites that have a media network, but no other way to talk.",
+      "works": "The room has six seats. The first is you, and the other five listen to the other people. CHAT sends your name and your lines as ST 2110-40. Each person gives the others their ADDRESS, and types the addresses of the others into the seats. With MXL (Media eXchange Layer) lit, the room also works through shared memory. All people on the network can read the lines.",
+      "controls": [
+        {
+          "name": "CHAT",
+          "does": "Enters or leaves the room. The lamp above it lights while you are in the room.",
+          "match": [
+            "[data-anc-chat=\"enable\"]"
+          ]
+        },
+        {
+          "name": "MXL",
+          "does": "Also uses MXL flows. It stays dark when this Tap has no MXL library.",
+          "match": [
+            "[data-anc-chat=\"mxl\"]"
+          ]
+        },
+        {
+          "name": "SEAT",
+          "does": "Selects the seat that ADDRESS shows: ME, or SEAT 2 to SEAT 6.",
+          "match": [
+            ".dm-step[data-title=\"SEAT\"]"
+          ]
+        },
+        {
+          "name": "ADDRESS",
+          "does": "Shows the address of the selected seat. At ME it is your own address, which you give to the others. The usual port is 5040.",
+          "match": [
+            "[data-title=\"ADDRESS\"]"
+          ]
+        },
+        {
+          "name": "My name",
+          "does": "The first row of ROOM. Click it to type your name.",
+          "match": [
+            "[data-anc-me=\"name\"]"
+          ]
+        },
+        {
+          "name": "My line",
+          "does": "The place where you write. Click it, type up to 40 characters and push the Enter key to say the line. It also turns CHAT on.",
+          "match": [
+            "[data-anc-me=\"line\"]"
+          ]
+        },
+        {
+          "name": "Seats 2 to 6",
+          "does": "One row for each other person. Click a row to pick a stream or to type an address. Its lamp lights for 5 s after a new line.",
+          "match": [
+            "[data-anc-seat]"
+          ]
+        },
+        {
+          "name": "Seat names",
+          "does": "The labels of the other people. Click one to type a name.",
+          "match": [
+            "[data-anc-seat-name]"
+          ]
+        },
+        {
+          "name": "TRANSCRIPT",
+          "does": "Shows the last 12 lines. Your lines are green, and the others are red.",
+          "match": [
+            "[data-title=\"TRANSCRIPT\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "talk to a person at another site",
+          "steps": [
+            "Click My name and type your name.",
+            "Step SEAT to ME and read ADDRESS.",
+            "Tell the other person this address, and ask for theirs.",
+            "Click the row of seat 2 and select TYPE AN ADDRESS.",
+            "Type the address of the other person.",
+            "Click My line, type a line and push the Enter key."
+          ],
+          "result": "Your line shows in green in TRANSCRIPT, and the answer shows in red."
+        },
+        {
+          "title": "see who speaks",
+          "steps": [
+            "Click each of the Seat names and type who sits there.",
+            "Watch the lamps of the seats."
+          ],
+          "result": "The lamp of a seat lights for 5 s when that person writes a line."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The other person does not see your lines.",
+          "cause": "Your address is not in a seat of the other person, or CHAT is off.",
+          "remedy": "Push CHAT until it lights, and read ADDRESS to the other person again."
+        },
+        {
+          "sign": "MXL stays dark.",
+          "cause": "This Tap has no MXL library.",
+          "remedy": "Work without it: the room uses the network."
+        },
+        {
+          "sign": "A stranger can read the lines.",
+          "cause": "The lines are open data on the network.",
+          "remedy": "Do not write secrets in this room."
+        },
+        {
+          "sign": "The screens show NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5040C",
+      "name": "ANC Closed Captioner",
+      "purpose": "The M5040C writes captions of the programme, from the speech in one flow. Use it to put captions on a programme that has none, or to have a text of what was said.",
+      "works": "The Audio Tap listens to INPUT and changes the speech to text with a Whisper model on this computer. No sound leaves the computer. SEND gives the captions to the network as ST 2110-40. The captions also show on the chart of the M437. A line in green has come back as ancillary data, so it was really sent.",
+      "controls": [
+        {
+          "name": "INPUT",
+          "does": "Selects the flow with the speech. Without a pick, CAPTION uses the main bus.",
+          "match": [
+            "[data-acc=\"src\"]"
+          ]
+        },
+        {
+          "name": "INPUT lamp",
+          "does": "Lights when the input is above −50 dBFS.",
+          "match": [
+            ".anc-lamp"
+          ]
+        },
+        {
+          "name": "WHISPER",
+          "does": "Shows the state: OFF, DOWNLOAD with a %, LOADING, LISTENING, WRITING, PICK AN INPUT or ERROR.",
+          "match": [
+            "[data-acc-state]",
+            "[data-title=\"WHISPER\"]",
+            "[data-title=\"SPEECH TO TEXT\"]"
+          ]
+        },
+        {
+          "name": "MODEL",
+          "does": "Selects the model: tiny, base or small. The list gives the size in MB. A larger model hears better and works harder.",
+          "match": [
+            "[data-acc=\"size\"]"
+          ]
+        },
+        {
+          "name": "LANGUAGE",
+          "does": "Selects the language that is spoken.",
+          "match": [
+            "[data-acc=\"lang\"]"
+          ]
+        },
+        {
+          "name": "CAPTION",
+          "does": "Starts or stops the captions. It starts off.",
+          "match": [
+            "[data-acc=\"enable\"]"
+          ]
+        },
+        {
+          "name": "SEND",
+          "does": "Sends the captions to the network as ST 2110-40.",
+          "match": [
+            "[data-acc=\"send\"]"
+          ]
+        },
+        {
+          "name": "CAPTIONS UTC",
+          "does": "Shows the captions of the last five minutes with their times.",
+          "match": [
+            ".acc-log"
+          ]
+        },
+        {
+          "name": "CLEAR",
+          "does": "Takes the captions away, here and on the chart.",
+          "match": [
+            "[data-acc=\"clear\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "write captions of a programme",
+          "steps": [
+            "Click INPUT and pick the flow with the speech.",
+            "Click LANGUAGE and pick the spoken language.",
+            "Push CAPTION until it lights.",
+            "Wait until WHISPER shows LISTENING.",
+            "Read CAPTIONS UTC."
+          ],
+          "result": "Each phrase comes as a line with its time."
+        },
+        {
+          "title": "send the captions to a receiver",
+          "steps": [
+            "Push SEND until it lights.",
+            "Select this stream at SOURCE of the M5040R.",
+            "Look for green lines in CAPTIONS UTC."
+          ],
+          "result": "Green lines have gone out and come back as ancillary data."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "WHISPER stays at DOWNLOAD.",
+          "cause": "The model comes from the internet the first time.",
+          "remedy": "Wait, or pick a smaller model at MODEL."
+        },
+        {
+          "sign": "The captions are wrong when music plays.",
+          "cause": "The model hears the music and the speech together.",
+          "remedy": "Pick a flow at INPUT that has only the microphone."
+        },
+        {
+          "sign": "The captions come late.",
+          "cause": "The computer is too slow for this model.",
+          "remedy": "Pick a smaller model at MODEL."
+        },
+        {
+          "sign": "The screens show NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5041S",
+      "name": "SCTE Splice",
+      "purpose": "The M5041S tells a splicer when to leave the programme and when to come back. Use it to start and end a commercial break by hand.",
+      "works": "Each key makes a splice_insert message of SCTE 104, the standard language between an automation system and a splicer. Each message goes out three times over ST 2110-40, 20 ms apart. The PRE-ROLL gives the splicer time to prepare: the splice happens that many seconds after the push. BREAK is the length that the message gives. With AUTO RETURN on, the splicer comes back by itself after that time.",
+      "controls": [
+        {
+          "name": "Send lamp",
+          "does": "Green while the generator can send. It lights with your first message. Red for a fault.",
+          "match": [
+            ".scte-lamp"
+          ]
+        },
+        {
+          "name": "EVENT",
+          "does": "Shows the number of the last cue out.",
+          "match": [
+            ".scte-readout"
+          ]
+        },
+        {
+          "name": "CUE OUT",
+          "does": "Leaves the programme after the PRE-ROLL, for the length of BREAK.",
+          "match": [
+            "[data-scte-splice=\"cue_out\"]"
+          ]
+        },
+        {
+          "name": "CUE OUT NOW",
+          "does": "Leaves the programme at once.",
+          "match": [
+            "[data-scte-splice=\"cue_out_now\"]"
+          ]
+        },
+        {
+          "name": "CUE IN",
+          "does": "Comes back to the programme after the PRE-ROLL.",
+          "match": [
+            "[data-scte-splice=\"cue_in\"]"
+          ]
+        },
+        {
+          "name": "CUE IN NOW",
+          "does": "Comes back to the programme at once.",
+          "match": [
+            "[data-scte-splice=\"cue_in_now\"]"
+          ]
+        },
+        {
+          "name": "CANCEL",
+          "does": "Cancels the last cue out, before it happens.",
+          "match": [
+            "[data-scte-splice=\"cancel\"]"
+          ]
+        },
+        {
+          "name": "BREAK",
+          "does": "Sets the length of the break: 15 s, 30 s, 1:00, 1:30, 2:00, 3:00 or 5:00. It starts at 30 s.",
+          "match": [
+            "[data-scte-choice=\"breakSeconds\"]"
+          ]
+        },
+        {
+          "name": "PRE-ROLL",
+          "does": "Sets the time before the splice: NONE, 2, 4, 5 or 8 s. It starts at 4 s. The M5041T and the M5041P use it too.",
+          "match": [
+            "[data-scte-choice=\"preRoll\"]"
+          ]
+        },
+        {
+          "name": "AUTO RETURN",
+          "does": "ON: the splicer comes back by itself after BREAK. OFF: you must push CUE IN. It starts at ON.",
+          "match": [
+            "[data-scte-choice=\"autoReturn\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "start a break with an automatic return",
+          "steps": [
+            "Turn BREAK to the length of the break.",
+            "Turn PRE-ROLL to 4 S.",
+            "Make sure that AUTO RETURN is ON.",
+            "Push CUE OUT 4 seconds before the break must start."
+          ],
+          "result": "The splicer leaves the programme after 4 s and comes back at the end of the break."
+        },
+        {
+          "title": "end a live break by hand",
+          "steps": [
+            "Turn AUTO RETURN to OFF.",
+            "Push CUE OUT before the break.",
+            "Push CUE IN 4 seconds before the programme must come back."
+          ],
+          "result": "The splicer stays in the break until your CUE IN."
+        },
+        {
+          "title": "stop a break that was a mistake",
+          "steps": [
+            "Push CANCEL before the PRE-ROLL is over.",
+            "Push CUE IN NOW when the break has already started."
+          ],
+          "result": "The programme stays, or comes back at once."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The splicer does not react.",
+          "cause": "It does not listen to this stream.",
+          "remedy": "Open the M5041R on the second tab, turn RECEIVE to ON and look for the message."
+        },
+        {
+          "sign": "The break starts too late.",
+          "cause": "PRE-ROLL moves the splice after the push.",
+          "remedy": "Push CUE OUT earlier, or use CUE OUT NOW."
+        },
+        {
+          "sign": "The programme does not come back.",
+          "cause": "AUTO RETURN is OFF.",
+          "remedy": "Push CUE IN, or CUE IN NOW."
+        },
+        {
+          "sign": "Nothing happens at a push.",
+          "cause": "The Audio Tap does not run.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5041T",
+      "name": "SCTE Signal",
+      "purpose": "The M5041T marks where advertisements start and end, and who may put them in. Use it when the system behind you replaces advertisements from these marks.",
+      "works": "Each key makes a time_signal message with one segmentation type. The PROVIDER keys are for the advertisements of the network, and the DISTRIBUTOR keys for those of the local station. A type key sends at once and stays lit. Each message goes out three times over ST 2110-40, 20 ms apart. The PRE-ROLL of the M5041S sets how long before the moment the message comes.",
+      "controls": [
+        {
+          "name": "SEND",
+          "does": "Sends the lit type again.",
+          "match": [
+            "[data-scte-signal=\"send\"]"
+          ]
+        },
+        {
+          "name": "CANCEL",
+          "does": "Cancels the event of the lit type.",
+          "match": [
+            "[data-scte-signal=\"cancel\"]"
+          ]
+        },
+        {
+          "name": "PROVIDER AD START",
+          "does": "The red mushroom key. Marks the start of an advertisement of the network. It is the lit type at the start.",
+          "match": [
+            ".scte-mushroom"
+          ]
+        },
+        {
+          "name": "PROVIDER keys",
+          "does": "AD END, PLACEMENT START, PLACEMENT END, PROMO START and PROMO END of the network. A placement is a place that can hold several advertisements.",
+          "match": [
+            "[data-scte-type=\"49\"]"
+          ]
+        },
+        {
+          "name": "DISTRIBUTOR keys",
+          "does": "AD START, AD END, PLACEMENT START and PLACEMENT END of the local station.",
+          "match": [
+            "[data-scte-type=\"50\"]"
+          ]
+        },
+        {
+          "name": "LENGTH",
+          "does": "Sets the length that the message gives, from 15 s to 60:00, or NOT TOLD. It starts at 30 s. The M5041P uses it too.",
+          "match": [
+            "[data-scte-choice=\"signalSeconds\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "mark one advertisement of the network",
+          "steps": [
+            "Turn LENGTH to the length of the advertisement.",
+            "Push PROVIDER AD START, one PRE-ROLL before it starts.",
+            "Push AD END of the PROVIDER keys, one PRE-ROLL before it ends."
+          ],
+          "result": "The system behind you knows the start, the end and the length."
+        },
+        {
+          "title": "give a local station room for its advertisements",
+          "steps": [
+            "Turn LENGTH to the length of the room.",
+            "Push PLACEMENT START of the DISTRIBUTOR keys.",
+            "Push PLACEMENT END of the DISTRIBUTOR keys when the room ends."
+          ],
+          "result": "The local station can fill the time between the two marks."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The advertisement is not replaced.",
+          "cause": "The receiver expects a different type.",
+          "remedy": "Ask which type it uses. Then push that key, PROVIDER or DISTRIBUTOR."
+        },
+        {
+          "sign": "A push sent the wrong type.",
+          "cause": "A type key sends at once.",
+          "remedy": "Push CANCEL while that key is lit."
+        },
+        {
+          "sign": "The receiver says that there is no length.",
+          "cause": "LENGTH is at NOT TOLD.",
+          "remedy": "Turn LENGTH to the correct time, then push SEND."
+        }
+      ]
+    },
+    {
+      "model": "M5041P",
+      "name": "SCTE Programme",
+      "purpose": "The M5041P marks the programme itself: its start and end, its chapters and its breaks. Use it so that a recorder or a replay service knows where each programme begins.",
+      "works": "Each key makes a time_signal message with one segmentation type, sends it at once and stays lit. Each message goes out three times over ST 2110-40, 20 ms apart. The UPID (Unique Program Identifier) names the programme in the message. LENGTH is on the M5041T, and PRE-ROLL is on the M5041S: both also count here.",
+      "controls": [
+        {
+          "name": "SEND",
+          "does": "Sends the lit type again.",
+          "match": [
+            "[data-scte-signal=\"send\"]"
+          ]
+        },
+        {
+          "name": "CANCEL",
+          "does": "Cancels the event of the lit type.",
+          "match": [
+            "[data-scte-signal=\"cancel\"]"
+          ]
+        },
+        {
+          "name": "PROGRAM keys",
+          "does": "START, END, EARLY TERMINATION (it ends before its time) and RESUMPTION (it goes on after a stop).",
+          "match": [
+            "[data-scte-type=\"16\"]"
+          ]
+        },
+        {
+          "name": "CHAPTER keys",
+          "does": "START and END of a part of the programme.",
+          "match": [
+            "[data-scte-type=\"32\"]"
+          ]
+        },
+        {
+          "name": "BREAK keys",
+          "does": "START and END of a break in the programme.",
+          "match": [
+            "[data-scte-type=\"34\"]"
+          ]
+        },
+        {
+          "name": "UNSCHEDULED keys",
+          "does": "START and END of an event that was not planned, such as news.",
+          "match": [
+            "[data-scte-type=\"64\"]"
+          ]
+        },
+        {
+          "name": "IDENTIFICATION",
+          "does": "Names the content that plays now, with its UPID.",
+          "match": [
+            "[data-scte-type=\"1\"]"
+          ]
+        },
+        {
+          "name": "UPID",
+          "does": "Takes the identity of the programme, up to 60 characters. It can stay empty.",
+          "match": [
+            "[data-scte-text=\"upid\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "mark the start and the end of a programme",
+          "steps": [
+            "Click UPID and type the identity of the programme.",
+            "Push START of the PROGRAM keys when the programme begins.",
+            "Push END of the PROGRAM keys when it ends."
+          ],
+          "result": "The receiver knows the identity, the start and the end of the programme."
+        },
+        {
+          "title": "mark news that breaks into a programme",
+          "steps": [
+            "Push START of the UNSCHEDULED keys when the news begins.",
+            "Push END of the UNSCHEDULED keys when it is over.",
+            "Push RESUMPTION of the PROGRAM keys when the programme goes on."
+          ],
+          "result": "The replay service can leave the news out of the programme."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The receiver puts two programmes together.",
+          "cause": "The first programme has no END.",
+          "remedy": "Push END, then push START for the next programme."
+        },
+        {
+          "sign": "The receiver shows an old identity.",
+          "cause": "UPID still has the text of the last programme.",
+          "remedy": "Type the new UPID before you push START."
+        },
+        {
+          "sign": "The mark comes too late.",
+          "cause": "The PRE-ROLL of the M5041S is added to your push.",
+          "remedy": "Turn PRE-ROLL to NONE, or push earlier."
+        }
+      ]
+    },
+    {
+      "model": "M5041B",
+      "name": "SCTE Breaks",
+      "purpose": "The M5041B makes breaks by itself, again and again. Use it to test a splicer for hours without a person at the keys.",
+      "works": "With SEQUENCE on, the Audio Tap sends a cue out, waits for the length of BREAK and sends a cue in. It starts again each EVERY seconds. HEARTBEAT sends an empty message each second, so that the splicer knows that the connection lives. The sequence runs in the Tap, also when you close the page.",
+      "controls": [
+        {
+          "name": "Sequence lamp",
+          "does": "Green while SEQUENCE is on. Red while a break runs.",
+          "match": [
+            ".scte-lamp"
+          ]
+        },
+        {
+          "name": "State screen",
+          "does": "Shows OFF, NEXT IN with the seconds, IN BREAK with the seconds, or NO TAP.",
+          "match": [
+            ".scte-readout",
+            ".dm-name"
+          ]
+        },
+        {
+          "name": "SEQUENCE",
+          "does": "Starts or stops the breaks. It starts at OFF.",
+          "match": [
+            "[data-scte-sequencer]"
+          ]
+        },
+        {
+          "name": "HEARTBEAT",
+          "does": "Sends an empty message each second. It starts at OFF.",
+          "match": [
+            "[data-scte-heartbeat]"
+          ]
+        },
+        {
+          "name": "BREAK",
+          "does": "Sets the length of each break, from 10 s to 3:00. It starts at 30 s.",
+          "match": [
+            "[data-scte-sequence=\"break_seconds\"]"
+          ]
+        },
+        {
+          "name": "EVERY",
+          "does": "Sets the time from one break to the next, from 30 s to 30:00. It starts at 2:00.",
+          "match": [
+            "[data-scte-sequence=\"every_seconds\"]"
+          ]
+        },
+        {
+          "name": "SENT",
+          "does": "Shows the last five messages.",
+          "match": [
+            ".scte-log"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "test a splicer for a long time",
+          "steps": [
+            "Turn BREAK to 15 S.",
+            "Turn EVERY to 1:00.",
+            "Turn HEARTBEAT to ON.",
+            "Turn SEQUENCE to ON.",
+            "Look at the splicer and at SENT."
+          ],
+          "result": "The splicer goes into a break each minute and comes back after 15 s."
+        },
+        {
+          "title": "check that the connection lives",
+          "steps": [
+            "Turn SEQUENCE to OFF.",
+            "Turn HEARTBEAT to ON.",
+            "Look at the count of messages on the splicer."
+          ],
+          "result": "The splicer counts one message each second, and the programme does not change."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "Breaks happen in a programme that is on the air.",
+          "cause": "SEQUENCE is on. It also runs without a page.",
+          "remedy": "Turn SEQUENCE to OFF, then push CUE IN NOW on the M5041S."
+        },
+        {
+          "sign": "The breaks follow without programme between them.",
+          "cause": "EVERY is not longer than BREAK.",
+          "remedy": "Turn EVERY up, or turn BREAK down."
+        },
+        {
+          "sign": "The State screen shows NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ]
+    },
+    {
+      "model": "M5041R",
+      "name": "SCTE Receiver",
+      "purpose": "The M5041R listens to SCTE 104 messages and judges each one. Use it to find out why a splicer did not react, or to check an automation system before a show.",
+      "works": "The Audio Tap joins the stream at GROUP:PORT. The start is the generator of this same Tap. It reads each message and says OK, WARN or FAIL. WARN is a message that can work but is not good practice, such as a PRE-ROLL below 4 s. FAIL is damaged data. A repeat of a message is counted, but not judged again.",
+      "controls": [
+        {
+          "name": "Receive lamp",
+          "does": "Green while packets come. Red for a fault.",
+          "match": [
+            ".scte-lamp"
+          ]
+        },
+        {
+          "name": "RECEIVE",
+          "does": "Joins or leaves the stream. It starts at OFF.",
+          "match": [
+            "[data-scte-rx=\"enable\"]"
+          ]
+        },
+        {
+          "name": "GROUP:PORT",
+          "does": "Takes the address of the stream. When you type an address, RECEIVE goes to ON.",
+          "match": [
+            "[data-scte-address]"
+          ]
+        },
+        {
+          "name": "CLEAR",
+          "does": "Empties the list and sets the counts to zero.",
+          "match": [
+            "[data-scte-rx=\"clear\"]"
+          ]
+        },
+        {
+          "name": "Counts",
+          "does": "Show MESSAGES, REPEATS, OK, WARN, FAIL and GAPS. GAPS are lost packets.",
+          "match": [
+            ".scte-ok"
+          ]
+        },
+        {
+          "name": "Break clock",
+          "does": "Shows IN PROGRAMME, or IN BREAK with the number of the event and its time.",
+          "match": [
+            "[data-scte-break]"
+          ]
+        },
+        {
+          "name": "Judged list",
+          "does": "Shows the last 12 messages with the result and the reason.",
+          "match": [
+            ".scte-events"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "check your own cue keys",
+          "steps": [
+            "Leave GROUP:PORT at its start value.",
+            "Turn RECEIVE to ON.",
+            "Go to the first tab and push CUE OUT on the M5041S.",
+            "Come back and read the Judged list."
+          ],
+          "result": "The list shows the cue out with OK, and the Break clock shows IN BREAK."
+        },
+        {
+          "title": "check an automation system",
+          "steps": [
+            "Click GROUP:PORT and type the address of the stream.",
+            "Push CLEAR.",
+            "Ask the operator to run one break.",
+            "Read WARN and FAIL in the Counts, and the reasons in the Judged list."
+          ],
+          "result": "Each message has a result, and a WARN or a FAIL tells you what to correct."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The Receive lamp stays dark.",
+          "cause": "No packets come from this address.",
+          "remedy": "Check GROUP:PORT, and make sure that the sender runs."
+        },
+        {
+          "sign": "The list warns that the pre-roll is short.",
+          "cause": "The message came less than 4 s before the splice.",
+          "remedy": "Set the PRE-ROLL of the sender to 4 s or more."
+        },
+        {
+          "sign": "The list warns about a cue in without a cue out.",
+          "cause": "The receiver started in the middle of a break.",
+          "remedy": "Push CLEAR and wait for the next break."
+        },
+        {
+          "sign": "FAIL goes up.",
+          "cause": "The data has damage: wrong parity, sum or size.",
+          "remedy": "Look at GAPS. Check the network, then the sender."
+        }
+      ]
+    }
+  ]
+}
