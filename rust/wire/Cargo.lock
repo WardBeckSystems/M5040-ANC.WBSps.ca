@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-anc-wire"
-version = "26.12.30"
+version = "26.12.31"
 dependencies = [
  "socket2 0.5.10",
  "wbs-generators",
